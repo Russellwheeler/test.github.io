@@ -16,9 +16,14 @@ Tap *Add to Home screen* for a full-screen app. Use **Demo** to try it without a
   staying between the min and max speeds you set.
 - If you change speed or incline on the treadmill console, the app follows that change instead of overriding it.
   Pressing stop on the console or pulling the safety key pauses the app.
-- Export the run as a **.tcx** file for Strava, Garmin Connect, etc.
+- **Finish & upload** builds a **FIT** file and uploads it to **intervals.icu** (add your athlete id and API key
+  under *Settings & export*). Runs that can't upload yet are kept on the phone and retried. **Save .fit** downloads the file.
+- **Auto-finish:** when the belt has been stopped for 5 minutes (configurable), the run is finished and uploaded.
+- Works with the [ESP32 treadmill bridge](../esp32-ftms/), which turns a plain treadmill into a Bluetooth one.
 - km/h or mph; keyboard/remote keys (↑↓ speed, →← incline, Space start/pause, Esc stop).
 
 ## Notes
+- intervals.icu might block uploads made directly from a web page (CORS). If that happens the app says so;
+  tap **Save .fit** and upload the file at intervals.icu instead.
 - Some treadmills share their data over FTMS but won't take commands. The app detects this and runs read-only.
 - Keep the safety clip on. If Bluetooth drops, the phone can't stop the belt.

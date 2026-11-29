@@ -151,6 +151,14 @@
   </section>
 
   <section class="panel">
+    <div class="row">
+      <button id="finishBtn" class="btn primary">Finish &amp; upload</button>
+      <button id="fitBtn" class="btn">Save .fit</button>
+    </div>
+    <div id="upStatus" class="sub" style="margin:0"></div>
+  </section>
+
+  <section class="panel">
     <div class="seg" role="group" aria-label="Control mode">
       <button id="mManual" class="on">Manual</button>
       <button id="mWork">Workout</button>
@@ -195,9 +203,12 @@
       <label>HR mode min speed (<span class="uLbl">km/h</span>)<input id="s_hrmin" type="number" step="0.5" min="1" max="20"></label>
       <label class="full">Quick speeds (<span class="uLbl">km/h</span>, comma separated)<input id="s_quick" type="text"></label>
       <label>Countdown beeps<select id="s_beep"><option value="1">On</option><option value="0">Off</option></select></label>
+      <label>Auto-finish after stopped (min, 0 = off)<input id="s_autofin" type="number" step="1" min="0" max="60"></label>
+      <label>intervals.icu athlete id<input id="s_icuid" type="text" placeholder="i12345 (or 0)" autocomplete="off"></label>
+      <label>intervals.icu API key<input id="s_icukey" type="password" autocomplete="off"></label>
     </div>
+    <p class="hint">intervals.icu: Settings &rarr; Developer Settings shows your athlete id and API key. They're stored only in this browser on this phone.</p>
     <div class="row" style="margin-bottom:12px">
-      <button id="export" class="btn">Save run (.tcx)</button>
       <button id="reset" class="btn">Reset run</button>
     </div>
     <p class="hint">Workout format: <code>5m@8/1</code> means 5 minutes at 8 (your speed units) on 1% incline. Repeat with <code>6x(1m@14, 2m@9)</code>. Durations: <code>90s</code>, <code>2m</code>, <code>1m30s</code>. Leave out <code>/incline</code> to keep the last one.</p>
@@ -207,6 +218,7 @@
   </details>
 </div>
 
+<script src="fit.js"></script>
 <script>
 'use strict';
 /* ---------- constants ---------- */
@@ -217,6 +229,7 @@ const $ = id => document.getElementById(id);
 
 /* ---------- settings (persisted on this phone; speeds stored in km/h) ---------- */
 const DEFAULTS = { units: 'kmh', weight: 75, max: 16, step: 0.5, istep: 0.5, hrmin: 5, beep: 1,
+                   autoFin: 5, icuId: '0', icuKey: '',
                    quick: [5, 8, 10, 12, 14], mode: 'manual', hrTarget: 140, preset: 0, custom: '' };
 const S = Object.assign({}, DEFAULTS, load());
 function load() { try { return JSON.parse(localStorage.getItem('smarttm') || '{}'); } catch { return {}; } }
@@ -603,7 +616,7 @@ function beep(freq = 880, ms = 120) {
 }
 
 /* ---------- main loop ---------- */
-let lastTick = performance.now(), lastSample = 0, lastBeepSec = null;
+let lastTick = performance.now(), lastSample = 0, lastBeepSec = null, lastMovingAt = performance.now();
 setInterval(() => {
   const now = performance.now(), dt = Math.min(1, (now - lastTick) / 1000); lastTick = now;
   const v = live.speed || 0, moving = tm && v > 0.3;
@@ -621,10 +634,16 @@ setInterval(() => {
                 target.speed = r1(sent.speed ?? v); target.incline = sent.incline ?? 0; setMode('manual'); }
       else { const sec = Math.ceil(c.left); if (sec <= 3 && sec !== lastBeepSec && c.k < W.steps.length - 1) { beep(sec === 1 ? 1320 : 880); } lastBeepSec = sec; }
     }
-    if (now - lastSample > 1000) {
-      lastSample = now;
-      run.samples.push({ at: Date.now(), d: run.dist, hr: hrFresh() ? live.hr : (live.tmHr || null), v: ms });
+    if (now - lastSample >= 1000) {                        // one sample per second of movement
+      lastSample = now - lastSample > 2000 ? now : lastSample + 1000;
+      run.samples.push({ at: Date.now(), d: run.dist, hr: hrFresh() ? live.hr : (live.tmHr || null), v: ms,
+                         g: live.incline ?? 0 });
     }
+    lastMovingAt = now;
+  } else if (+S.autoFin > 0 && run.samples.length >= 60 && !finishing &&
+             now - lastMovingAt > S.autoFin * 60000) {
+    log('belt stopped for ' + S.autoFin + ' min: finishing run');
+    finishRun();
   }
   if (run.running && S.mode === 'hr') hrControl(now);
   pushTargets();
@@ -722,6 +741,7 @@ document.addEventListener('keydown', e => {
 const SPEEDY = ['max', 'step', 'hrmin'];
 function fillSettings() {
   $('s_units').value = S.units; $('s_weight').value = S.weight; $('s_istep').value = S.istep; $('s_beep').value = S.beep;
+  $('s_autofin').value = S.autoFin; $('s_icuid').value = S.icuId; $('s_icukey').value = S.icuKey;
   for (const k of SPEEDY) $('s_' + k).value = r1(toU(S[k]));
   $('s_quick').value = S.quick.map(k => r1(toU(k))).join(', ');
   document.querySelectorAll('.uLbl').forEach(e => e.textContent = S.units === 'mph' ? 'mph' : 'km/h');
@@ -731,6 +751,9 @@ function loadWorkoutText() { const p = PRESETS[S.preset]; if (p[1]) $('wtext').v
 $('s_weight').onchange = () => { const v = +$('s_weight').value; if (v > 0) { S.weight = v; save(); } };
 $('s_istep').onchange = () => { const v = +$('s_istep').value; if (v > 0) { S.istep = v; save(); } };
 $('s_beep').onchange = () => { S.beep = +$('s_beep').value; save(); };
+$('s_autofin').onchange = () => { const v = +$('s_autofin').value; if (v >= 0) { S.autoFin = v; save(); } };
+$('s_icuid').onchange = () => { S.icuId = $('s_icuid').value.trim() || '0'; save(); };
+$('s_icukey').onchange = () => { S.icuKey = $('s_icukey').value.trim(); save(); showUpload(); };
 for (const k of SPEEDY) $('s_' + k).onchange = () => { const v = +$('s_' + k).value; if (v > 0) { S[k] = fromU(v); save(); render(); } };
 $('s_quick').onchange = () => {
   const list = $('s_quick').value.split(/[,\s]+/).map(Number).filter(x => x > 0).slice(0, 5);
@@ -738,30 +761,100 @@ $('s_quick').onchange = () => {
   fillSettings(); renderQuick();
 };
 
-/* ---------- TCX export ---------- */
-function exportTcx() {
-  if (!run.samples.length) { alert('Nothing recorded yet.'); return; }
-  const iso = ms => new Date(ms).toISOString();
+/* ---------- FIT file + intervals.icu upload ---------- */
+// Finished runs wait in localStorage until they upload, so closing the page doesn't lose them.
+const PENDING = 'smarttm.pending';
+let finishing = false;
+function store(key, v) { try { v == null ? localStorage.removeItem(key) : localStorage.setItem(key, v); } catch {} }
+function stored(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function toB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
+function fromB64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+function buildFit() {
   const start = run.samples[0].at;
-  const pts = run.samples.map(s => `<Trackpoint><Time>${iso(s.at)}</Time><DistanceMeters>${s.d.toFixed(1)}</DistanceMeters>` +
-    (s.hr ? `<HeartRateBpm><Value>${s.hr}</Value></HeartRateBpm>` : '') +
-    `<Extensions><TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2"><Speed>${s.v.toFixed(3)}</Speed></TPX></Extensions></Trackpoint>`).join('\n');
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
-<Activities><Activity Sport="Running"><Id>${iso(start)}</Id>
-<Lap StartTime="${iso(start)}"><TotalTimeSeconds>${Math.round(run.t)}</TotalTimeSeconds><DistanceMeters>${run.dist.toFixed(1)}</DistanceMeters>
-<Calories>${Math.round(run.kcal)}</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
-<Track>
-${pts}
-</Track></Lap><Notes>Treadmill run · ${Math.round(run.elev)} m climbed</Notes></Activity></Activities>
-</TrainingCenterDatabase>`;
+  const r = FitFile.build(run.samples, { weightKg: S.weight, tzOffsetS: -new Date(start).getTimezoneOffset() * 60 });
+  return { name: 'treadmill-' + new Date(start).toISOString().slice(0, 16).replace(/[:T]/g, '-'), start, ...r };
+}
+function download(bytes, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([xml], { type: 'application/vnd.garmin.tcx+xml' }));
-  a.download = 'treadmill-' + iso(start).slice(0, 16).replace(/[:T]/g, '-') + '.tcx';
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  a.download = name + '.fit';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-$('export').onclick = exportTcx;
+function queue() { try { const q = JSON.parse(stored(PENDING) || '[]'); return Array.isArray(q) ? q : []; } catch { return []; } }
+function setQueue(q) { store(PENDING, q.length ? JSON.stringify(q) : null); }
+
+function showUpload(text, cls = '') {
+  const q = queue();
+  const el = $('upStatus');
+  el.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = text || (q.length ? q.length + ' run(s) waiting to upload.' :
+    S.icuKey ? 'Runs upload to intervals.icu when you finish.' : 'Add your intervals.icu API key in Settings to upload.');
+  if (cls) span.style.color = cls;
+  el.appendChild(span);
+  $('finishBtn').textContent = q.length && !run.samples.length ? 'Retry upload' : 'Finish & upload';
+}
+
+let uploading = false;
+async function uploadPending() {
+  if (uploading) return false;
+  if (!queue().length) return true;
+  if (!S.icuKey) { showUpload('Add your intervals.icu API key in Settings, then tap Retry upload.', 'var(--warn)'); return false; }
+  uploading = true;
+  try {
+    while (queue().length) {
+      const p = queue()[0];
+      showUpload('Uploading to intervals.icu…', 'var(--warn)');
+      if (!await uploadOne(p)) return false;
+      setQueue(queue().filter(x => x.start !== p.start));
+    }
+    showUpload('Uploaded to intervals.icu ✓', 'var(--good)');
+    return true;
+  } finally { uploading = false; }
+}
+async function uploadOne(p) {
+  const fd = new FormData();
+  fd.append('file', new Blob([fromB64(p.b64)], { type: 'application/octet-stream' }), p.name + '.fit');
+  const url = 'https://intervals.icu/api/v1/athlete/' + encodeURIComponent(S.icuId || '0') + '/activities' +
+              '?name=' + encodeURIComponent('Treadmill run') + '&external_id=' + encodeURIComponent('tm-' + p.start);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { Authorization: 'Basic ' + btoa('API_KEY:' + S.icuKey) }, body: fd });
+    if (res.ok || res.status === 409) { log('uploaded ' + p.name + ' to intervals.icu (' + res.status + ')'); return true; }
+    const msg = res.status === 401 || res.status === 403 ? 'API key or athlete id rejected' : 'HTTP ' + res.status;
+    log('upload failed: ' + msg); showUpload('Upload failed: ' + msg + '. Check Settings, then Retry upload.', 'var(--bad)');
+  } catch (e) {
+    // No network, or the browser blocked the request (CORS). The .fit file can still be saved and uploaded by hand.
+    log('upload error: ' + e.message);
+    showUpload('Couldn\'t reach intervals.icu (offline or blocked by the browser). Retry later, or Save .fit and upload it at intervals.icu.', 'var(--bad)');
+  }
+  return false;
+}
+
+async function finishRun() {
+  if (finishing) return;
+  if (!run.samples.length) { if (queue().length) uploadPending(); else alert('Nothing recorded yet.'); return; }
+  if (run.samples.length < 30 && !confirm('This run is under 30 seconds. Upload it anyway?')) return;
+  finishing = true;
+  try {
+    const f = buildFit();
+    setQueue([...queue(), { name: f.name, start: f.start, km: f.distM / 1000, b64: toB64(f.bytes) }]);
+    log('run finished: ' + (f.distM / 1000).toFixed(2) + ' km, ' + fmtTime(f.timerS));
+    if (run.running) stopAll();
+    Object.assign(run, { t: 0, dist: 0, kcal: 0, elev: 0, startedAt: null, samples: [] });
+    W.t = 0; W.offset = 0; W.done = false; render();
+    await uploadPending();
+  } catch (e) { log('finish failed: ' + e.message); showUpload('Couldn\'t build the file: ' + e.message, 'var(--bad)'); }
+  finally { finishing = false; }
+}
+
+$('finishBtn').onclick = () => finishRun();
+$('fitBtn').onclick = () => {
+  if (run.samples.length) { const f = buildFit(); download(f.bytes, f.name); return; }
+  const q = queue();
+  if (q.length) q.forEach(p => download(fromB64(p.b64), p.name)); else alert('Nothing recorded yet.');
+};
 $('reset').onclick = () => {
   if (run.t > 10 && !confirm('Clear this run?')) return;
   Object.assign(run, { t: 0, dist: 0, kcal: 0, elev: 0, startedAt: null, samples: [] });
@@ -778,7 +871,8 @@ $('connect').onclick = () => (wantConnected ? disconnectTreadmill() : connectTre
 $('hrbtn').onclick = connectHr;
 $('demo').onclick = startDemo;
 if (!navigator.bluetooth) { $('nobt').hidden = false; $('connect').disabled = true; $('hrbtn').disabled = true; }
-fillSettings(); renderQuick(); loadWorkout(); setMode(S.mode); render();
+fillSettings(); renderQuick(); loadWorkout(); setMode(S.mode); render(); showUpload();
+if (queue().length && S.icuKey && navigator.onLine !== false) uploadPending();
 </script>
 </body>
 </html>
