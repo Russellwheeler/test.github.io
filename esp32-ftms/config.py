@@ -7,6 +7,10 @@ SIMULATE = True
 
 DEVICE_NAME = "ESP32 Treadmill"   # what the phone shows when you connect
 
+# The board connects to your Bluetooth heart-rate strap and passes heart rate to the phone with the
+# treadmill data. It pairs with the first strap it finds; hold BOOT for 8 s to pair a different one.
+HR_STRAP = True
+
 # ---- Wiring (ESP32 DevKit) ----
 SPEED_PIN = 27           # speed sensor to D27 and GND (internal pull-up; GPIO 34-39 need a 10k to 3V3)
 SPEED_DEBOUNCE_US = 1500 # ignore pulses closer than this (reed-switch bounce)

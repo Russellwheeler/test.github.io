@@ -527,10 +527,17 @@ function drawBar() {
 
 /* ---------- heart-rate autopilot ---------- */
 const HRC = { lastAdj: 0 };
-function hrFresh() { return live.hr != null && performance.now() - live.hrAt < 8000; }
+function hrFresh() { return curHr() != null; }
+// Heart rate from a strap paired to the phone, else from the treadmill (e.g. the ESP32 bridge relaying a strap).
+function curHr() {
+  const now = performance.now();
+  if (live.hr != null && now - live.hrAt < 8000) return live.hr;
+  if (live.tmHr != null && now - (live.tmHrAt || 0) < 8000) return live.tmHr;
+  return null;
+}
 function hrControl(now) {
   if (!hrFresh()) { $('hrState').textContent = 'no heart rate · holding speed'; return; }
-  const err = S.hrTarget - live.hr;
+  const err = S.hrTarget - curHr();
   $('hrState').textContent = Math.abs(err) <= 3 ? 'on target · holding'
     : (err > 0 ? 'below target · speeding up' : 'above target · slowing down');
   if (now - HRC.lastAdj < 10000) return;          // let HR respond before adjusting again
@@ -636,7 +643,7 @@ setInterval(() => {
     }
     if (now - lastSample >= 1000) {                        // one sample per second of movement
       lastSample = now - lastSample > 2000 ? now : lastSample + 1000;
-      run.samples.push({ at: Date.now(), d: run.dist, hr: hrFresh() ? live.hr : (live.tmHr || null), v: ms,
+      run.samples.push({ at: Date.now(), d: run.dist, hr: curHr(), v: ms,
                          g: live.incline ?? 0 });
     }
     lastMovingAt = now;
@@ -665,7 +672,7 @@ function render() {
   $('tInc').textContent = run.running && tm?.canControl ? clampInc(w.incline).toFixed(1) + '%' : '–';
   $('time').textContent = fmtTime(run.t);
   $('dist').textContent = (run.dist / 1000 / (S.units === 'mph' ? MPH : 1)).toFixed(2);
-  const hr = hrFresh() ? live.hr : live.tmHr;
+  const hr = curHr();
   $('hr').textContent = hr ?? '–';
   $('kcal').textContent = Math.round(run.kcal);
   $('hrT').textContent = S.hrTarget;

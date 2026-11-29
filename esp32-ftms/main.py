@@ -5,12 +5,14 @@
 # BOOT button:  emulator - press to start/stop the built-in workout
 #               real sensors - press with the treadmill at 0 % to zero the incline;
 #                              hold 3 s with the belt at CAL_SPEED_KMH to calibrate speed (20 s)
+#               hold 8 s - forget the heart-rate strap and pair with the next one found
 import json
 import struct
 import time
 from machine import Pin
 import config
 import ftms
+from hr import HeartRate
 from sensors import RealTreadmill, SimTreadmill
 
 SETTINGS = "settings.json"
@@ -74,6 +76,10 @@ def on_control(op, p):
 
 bt = ftms.Ftms(config.DEVICE_NAME, tm.simulated, on_control, config)
 print("advertising as", config.DEVICE_NAME, "(emulated)" if tm.simulated else "")
+hr = None
+if config.HR_STRAP:
+    hr = HeartRate(bt.ble, settings, lambda: save(settings))
+    bt.central_irq = hr._irq
 
 # ---------------------------------------------------------------- BOOT button + calibration
 cal = None                                     # (start ticks, start pulses) while calibrating speed
@@ -135,6 +141,8 @@ last_m = tm.total_m()
 while True:
     now = time.ticks_ms()
     tm.update()
+    if hr:
+        hr.poll()
 
     # button (active low)
     if not button():
@@ -143,6 +151,12 @@ while True:
         elif not long_done and time.ticks_diff(now, pressed_at) > 3000:
             long_done = True
             long_press()
+        elif long_done != "forget" and time.ticks_diff(now, pressed_at) > 8000 and hr:
+            long_done = "forget"
+            cal = None                         # it was a forget, not a calibration
+            hr.forget()
+            print("heart-rate strap forgotten: pairing with the next one found")
+            flash(5)
     elif pressed_at is not None:
         if not long_done and time.ticks_diff(now, pressed_at) > 50:
             short_press()
@@ -177,8 +191,11 @@ while True:
     if time.ticks_diff(now, last_send) >= 1000:
         last_send = now
         inc = tm.incline() or 0.0
+        bpm = hr.bpm if hr and hr.fresh() else None
         bt.send(ftms.treadmill_data(tm.mps() * 3.6, tm.total_m() - counters["base_m"], inc,
-                                    counters["up"], counters["down"], counters["elapsed"]))
+                                    counters["up"], counters["down"], counters["elapsed"], bpm))
+        if bpm:
+            bt.heart_rate(bpm)
 
     # LED
     if cal is not None:
