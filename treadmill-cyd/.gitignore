@@ -1,2 +1,2 @@
-src/secrets.h
-.pio/
+secrets.py
+__pycache__/
