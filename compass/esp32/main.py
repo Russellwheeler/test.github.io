@@ -33,6 +33,8 @@ SCL_PIN = 22
 LED_PIN = 2          # blue LED on most ESP32 dev boards
 BUTTON_PIN = 0       # the BOOT button
 DEVICE_NAME = "ESP32-Compass"
+LOOP_MS = 50          # read the sensor 20 times a second
+SMOOTHING = 0.5       # 0.1 = very smooth but slow, 1.0 = no smoothing
 CAL_SECONDS = 60      # safety limit; the app finishes calibration sooner
 SETTINGS_FILE = "compass.json"
 
@@ -58,7 +60,7 @@ class Magnetometer:
             self._w(0x0A, 0xCD)        # normal mode, 200 Hz
         elif 0x1E in found:
             self.chip, self.addr = "HMC5883L", 0x1E
-            self._w(0x00, 0x70)        # 8 sample average, 15 Hz
+            self._w(0x00, 0x78)        # 8 sample average, 75 Hz
             self._w(0x01, 0x20)        # gain 1.3 gauss
             self._w(0x02, 0x00)        # continuous measurement
         else:
@@ -282,7 +284,7 @@ def heading_from(x, y, z, accel):
 
 def find_i2c():
     """Use SDA_PIN/SCL_PIN, but also try other common pin pairs in case the wires differ."""
-    pairs = [(SDA_PIN, SCL_PIN), (SCL_PIN, SDA_PIN), (4, 5), (5, 4),
+    pairs = [(SDA_PIN, SCL_PIN), (SCL_PIN, SDA_PIN), (21, 22), (22, 21), (23, 19), (19, 23), (4, 5), (5, 4),
              (32, 33), (33, 32), (25, 26), (26, 25), (18, 19), (19, 18), (16, 17), (17, 16)]
     for sda, scl in pairs:
         try:
@@ -338,7 +340,7 @@ def main():
                 for i in range(3):
                     level["sum"][i] += raw[i] / 16384
                 level["n"] += 1
-                if level["n"] >= 20:
+                if level["n"] >= 30:
                     n = level["n"]
                     settings["lx"] = level["sum"][0] / n
                     settings["ly"] = level["sum"][1] / n
@@ -353,7 +355,7 @@ def main():
             for i, v in enumerate((x, y, z)):
                 cal["min"][i] = min(cal["min"][i], v)
                 cal["max"][i] = max(cal["max"][i], v)
-            led.value((tick // 3) % 2)
+            led.value((tick // 6) % 2)
             if time.ticks_diff(time.ticks_ms(), cal["start"]) > CAL_SECONDS * 1000:
                 finish_calibration()
         else:
@@ -364,8 +366,8 @@ def main():
         if sx is None:
             sx, sy = math.cos(r), math.sin(r)
         else:
-            sx += 0.25 * (math.cos(r) - sx)
-            sy += 0.25 * (math.sin(r) - sy)
+            sx += SMOOTHING * (math.cos(r) - sx)
+            sy += SMOOTHING * (math.sin(r) - sy)
         smooth = math.degrees(math.atan2(sy, sx)) % 360
 
         # BOOT button held for 1 s -> calibrate
@@ -401,7 +403,7 @@ def main():
                 round(smooth, 1) % 360, x, y, z, extra, "  (calibrating)" if cal else ""))
 
         tick += 1
-        time.sleep_ms(100)
+        time.sleep_ms(LOOP_MS)
 
 
 main()
