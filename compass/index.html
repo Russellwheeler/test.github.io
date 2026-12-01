@@ -210,7 +210,12 @@ async function connect() {
     $("note").textContent = "This browser has no Bluetooth support. On Android use Chrome; on iPhone use the Bluefy app.";
     return;
   }
+  if (navigator.bluetooth.getAvailability && !(await navigator.bluetooth.getAvailability())) {
+    $("note").textContent = "No Bluetooth found on this device, or it's turned off. Turn Bluetooth on, or use your Android phone in Chrome.";
+    return;
+  }
   try {
+    $("note").textContent = "";
     $("stext").textContent = "Searching…";
     device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: "ESP32-Compass" }, { services: [SERVICE] }],
@@ -227,7 +232,10 @@ async function connect() {
     setConnected(true, device.name);
   } catch (e) {
     setConnected(false);
-    if (e.name !== "NotFoundError") $("note").textContent = "Connection failed: " + e.message;
+    if (/cancel/i.test(e.message)) $("note").textContent = "No compass chosen. Tap Connect and pick ESP32-Compass from the list.";
+    else if (/adapter|bluetooth.*(off|not available|unavailable)/i.test(e.message))
+      $("note").textContent = "Bluetooth isn't available here: " + e.message + ". Turn Bluetooth on, or use your Android phone in Chrome.";
+    else $("note").textContent = "Connection failed: " + e.message;
   }
 }
 
