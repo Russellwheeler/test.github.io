@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>ESP32 Compass</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --text: #f1f5f9; --muted: #94a3b8;
+    --accent: #38bdf8; --north: #ef4444; --ok: #22c55e; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 16px;
+  }
+  header { width: 100%; max-width: 420px; display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 1.2rem; margin: 0; }
+  #status { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; }
+  #dot.on { background: var(--ok); }
+  #dial-wrap { position: relative; width: min(88vw, 360px); aspect-ratio: 1; margin: 24px 0 8px; }
+  #dial { width: 100%; height: 100%; transition: transform .15s linear; }
+  #pointer { position: absolute; left: 50%; top: -6px; transform: translateX(-50%);
+    width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent;
+    border-top: 22px solid var(--accent); }
+  #readout { text-align: center; }
+  #deg { font-size: 3.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #dir { font-size: 1.4rem; color: var(--accent); margin-top: -6px; }
+  #note { min-height: 1.4em; color: var(--warn); font-size: .9rem; text-align: center; margin: 10px 0; }
+  .card { width: 100%; max-width: 420px; background: var(--card); border-radius: 14px; padding: 14px; margin-top: 12px; }
+  button {
+    font: inherit; border: 0; border-radius: 10px; padding: 12px 14px; cursor: pointer;
+    background: var(--accent); color: #082f49; font-weight: 600;
+  }
+  button.secondary { background: #334155; color: var(--text); }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row + .row { margin-top: 10px; }
+  #connect { width: 100%; font-size: 1.05rem; }
+  label { color: var(--muted); font-size: .9rem; }
+  input { font: inherit; width: 90px; padding: 10px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: var(--text); }
+  small { color: var(--muted); }
+  #raw { font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted); }
+  a { color: var(--accent); }
+  /* calibration guide */
+  #wiz { position: fixed; inset: 0; background: rgba(2,6,23,.92); display: none; overflow-y: auto; padding: 16px; z-index: 10; }
+  #wiz.open { display: block; }
+  #wiz .panel { max-width: 420px; margin: 0 auto; background: var(--card); border-radius: 16px; padding: 18px; }
+  #wiz h2 { margin: 0 0 4px; font-size: 1.15rem; }
+  #wiz .step { color: var(--muted); font-size: .85rem; margin-bottom: 10px; }
+  #wiz ol, #wiz ul { padding-left: 20px; margin: 8px 0; line-height: 1.5; }
+  #wiz .actions { display: flex; gap: 8px; justify-content: space-between; margin-top: 16px; }
+  #wiz .actions button { flex: 1; }
+  #cov-wrap { width: min(70vw, 260px); aspect-ratio: 1; margin: 10px auto; }
+  #cov { width: 100%; height: 100%; }
+  #covtext { text-align: center; font-size: 1.1rem; font-weight: 600; }
+  .bar { height: 10px; background: #334155; border-radius: 6px; overflow: hidden; margin: 8px 0; }
+  .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+  .big { font-size: 2.6rem; text-align: center; font-weight: 700; margin: 8px 0; }
+  .good { color: var(--ok); } .bad { color: var(--north); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32 Compass</h1>
+  <div id="status"><span id="dot"></span><span id="stext">Not connected</span></div>
+</header>
+
+<div id="dial-wrap">
+  <div id="pointer"></div>
+  <svg id="dial" viewBox="-100 -100 200 200" aria-label="Compass dial"></svg>
+</div>
+<div id="readout">
+  <div id="deg">---°</div>
+  <div id="dir">&nbsp;</div>
+</div>
+<div id="tilt" style="color:var(--muted);font-size:.85rem;margin-top:6px;min-height:1.2em"></div>
+<div id="note"></div>
+
+<div class="card">
+  <button id="connect">Connect to compass</button>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="cal" class="secondary" disabled>Calibrate</button>
+    <button id="flip" class="secondary" disabled>Reverse direction</button>
+  </div>
+  <div class="row">
+    <label for="dec">Declination (°)</label>
+    <input id="dec" type="number" step="0.1" value="0" inputmode="decimal">
+    <button id="setdec" class="secondary" disabled>Save</button>
+  </div>
+  <div class="row"><small>East is positive, west is negative. Look yours up at
+    <a href="https://www.ngdc.noaa.gov/geomag/calculators/magcalc.shtml" target="_blank" rel="noopener">NOAA's calculator</a>.
+    Leave it at 0 for magnetic north.</small></div>
+  <div class="row"><span id="raw"></span></div>
+</div>
+
+<div id="wiz" role="dialog" aria-modal="true" aria-labelledby="wiz-title">
+  <div class="panel">
+    <div class="step" id="wiz-step"></div>
+    <h2 id="wiz-title"></h2>
+    <div id="wiz-body"></div>
+    <div class="actions">
+      <button id="wiz-back" class="secondary">Cancel</button>
+      <button id="wiz-next">Next</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SERVICE = "51ed0001-c94d-4fb6-b2d2-98295aa08dd0";
+const DATA    = "51ed0002-c94d-4fb6-b2d2-98295aa08dd0";
+const CMD     = "51ed0003-c94d-4fb6-b2d2-98295aa08dd0";
+const $ = id => document.getElementById(id);
+
+// ---- draw the dial
+(function drawDial() {
+  const svg = $("dial"), ns = "http://www.w3.org/2000/svg";
+  const add = (tag, attrs, text) => {
+    const el = document.createElementNS(ns, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    if (text) el.textContent = text;
+    svg.appendChild(el); return el;
+  };
+  add("circle", { r: 98, fill: "#1e293b", stroke: "#334155", "stroke-width": 2 });
+  for (let a = 0; a < 360; a += 5) {
+    const long = a % 30 === 0, r1 = long ? 80 : 87, rad = a * Math.PI / 180;
+    add("line", { x1: Math.sin(rad) * r1, y1: -Math.cos(rad) * r1, x2: Math.sin(rad) * 94, y2: -Math.cos(rad) * 94,
+      stroke: long ? "#cbd5e1" : "#64748b", "stroke-width": long ? 2 : 1 });
+  }
+  const labels = { 0: "N", 90: "E", 180: "S", 270: "W", 30: "30", 60: "60", 120: "120", 150: "150", 210: "210", 240: "240", 300: "300", 330: "330" };
+  for (const a in labels) {
+    const rad = a * Math.PI / 180, card = labels[a].length === 1, r = card ? 64 : 68;
+    add("text", { x: Math.sin(rad) * r, y: -Math.cos(rad) * r, "text-anchor": "middle", "dominant-baseline": "central",
+      fill: a == 0 ? "#ef4444" : (card ? "#f1f5f9" : "#94a3b8"), "font-size": card ? 18 : 9, "font-weight": card ? 700 : 400,
+      transform: `rotate(${a} ${Math.sin(rad) * r} ${-Math.cos(rad) * r})` }, labels[a]);
+  }
+  add("polygon", { points: "0,-48 7,0 -7,0", fill: "#ef4444" });
+  add("polygon", { points: "0,48 7,0 -7,0", fill: "#e2e8f0" });
+  add("circle", { r: 4, fill: "#0f172a" });
+})();
+
+// ---- display
+const NAMES = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+let dialAngle = 0;   // continuous angle so the dial doesn't spin the long way round at 359 -> 0
+function showHeading(h) {
+  $("deg").textContent = Math.round(h) % 360 + "°";
+  $("dir").textContent = NAMES[Math.round(h / 22.5) % 16];
+  const target = -h;
+  let diff = ((target - dialAngle) % 360 + 540) % 360 - 180;
+  dialAngle += diff;
+  $("dial").style.transform = `rotate(${dialAngle}deg)`;
+}
+
+// ---- Bluetooth
+let device = null, cmdChar = null, decLoaded = false, lastFlags = 0;
+
+function setConnected(on, name) {
+  $("dot").classList.toggle("on", on);
+  $("stext").textContent = on ? `Connected` : "Not connected";
+  $("connect").textContent = on ? `Disconnect ${name || ""}`.trim() : "Connect to compass";
+  for (const id of ["cal", "flip", "setdec"]) $(id).disabled = !on;
+  if (!on) { $("note").textContent = ""; $("tilt").textContent = ""; decLoaded = false; }
+}
+
+function onData(event) {
+  const v = event.target.value;
+  if (v.byteLength < 12) return;
+  const heading = v.getUint16(0, true) / 10;
+  const x = v.getInt16(2, true), y = v.getInt16(4, true), z = v.getInt16(6, true);
+  const dec = v.getInt16(8, true) / 10;
+  const flags = v.getUint8(10), left = v.getUint8(11);
+  const hasTilt = v.byteLength >= 14 && (flags & 8);
+  const pitch = v.byteLength >= 14 ? v.getInt8(12) : 0, roll = v.byteLength >= 14 ? v.getInt8(13) : 0;
+  lastFlags = flags;
+  showHeading(heading);
+  wizard.onReading(heading, x, y, flags);
+  $("tilt").textContent = hasTilt
+    ? `Tilt correction on · pitch ${pitch}° · roll ${roll}°${Math.abs(pitch) > 45 || Math.abs(roll) > 45 ? " (too tilted to be accurate)" : ""}`
+    : "No tilt sensor: keep the compass level";
+  $("raw").textContent = `raw x ${x}  y ${y}  z ${z}`;
+  if (!decLoaded && document.activeElement !== $("dec")) { $("dec").value = dec; decLoaded = true; }
+  if (flags & 1) $("note").textContent = `Calibrating: slowly turn the compass round and tilt it every way (${left}s left)`;
+  else if (!(flags & 2)) $("note").textContent = "Not calibrated yet. Tap Calibrate for accurate readings.";
+  else $("note").textContent = "";
+}
+
+async function send(text) {
+  if (!cmdChar) return;
+  try { await cmdChar.writeValue(new TextEncoder().encode(text)); }
+  catch (e) { $("note").textContent = "Couldn't send: " + e.message; }
+}
+
+async function connect() {
+  if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) {
+    $("note").textContent = "This browser has no Bluetooth support. On Android use Chrome; on iPhone use the Bluefy app.";
+    return;
+  }
+  try {
+    $("stext").textContent = "Searching…";
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "ESP32-Compass" }, { services: [SERVICE] }],
+      optionalServices: [SERVICE],
+    });
+    device.addEventListener("gattserverdisconnected", () => { cmdChar = null; setConnected(false); wizard.disconnected(); });
+    $("stext").textContent = "Connecting…";
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    const data = await service.getCharacteristic(DATA);
+    cmdChar = await service.getCharacteristic(CMD);
+    data.addEventListener("characteristicvaluechanged", onData);
+    await data.startNotifications();
+    setConnected(true, device.name);
+  } catch (e) {
+    setConnected(false);
+    if (e.name !== "NotFoundError") $("note").textContent = "Connection failed: " + e.message;
+  }
+}
+
+$("connect").onclick = connect;
+$("cal").onclick = () => wizard.open();
+$("flip").onclick = () => send("FLIP");
+$("setdec").onclick = () => {
+  const d = parseFloat($("dec").value);
+  if (isNaN(d) || d < -90 || d > 90) { $("note").textContent = "Enter a declination between -90 and 90"; return; }
+  send("DEC=" + d);
+};
+
+// ---- guided calibration
+const wizard = (() => {
+  const BINS = 36;            // 10 degree slices round the circle
+  const TARGET = 0.9;         // need 90% of the circle covered
+  let steps = [], step = -1, pts = [], bins, minX, maxX, minY, maxY;
+  let calibrating = false, wasCalibrating = false, levelling = false, wasLevelling = false;
+  const el = $("wiz");
+
+  function reset() {
+    pts = []; bins = new Array(BINS).fill(false);
+    minX = minY = Infinity; maxX = maxY = -Infinity;
+  }
+  reset();
+  function coverage() { return bins.filter(Boolean).length / BINS; }
+
+  const READY = { id: "ready", title: "Get ready", next: "Next", render: hasTilt => `
+      <p>Calibration teaches the compass to ignore magnetism from the board itself and anything fixed to it. It takes about a minute.</p>
+      ${hasTilt
+        ? `<p class="good"><b>Tilt sensor (MPU6050) found.</b> The compass will correct for tilt, so it stays accurate when it isn't level. We'll level it first.</p>`
+        : `<p><b>No tilt sensor found.</b> Without one, the compass is only accurate when it is held level.</p>
+           <p><small>Adding an MPU6050 (GY-521) fixes that. Wire its VCC to 3V3, GND to GND, and its SDA and SCL to the same two ESP32 pins as the GY-273. Mount it flat right next to the GY-273 with the X and Y arrows pointing the same way, then restart the ESP32. It is found automatically.</small></p>`}
+      <ol>
+        <li>Hold the ESP32 and sensors in your hand, or put them on a small board you can turn.</li>
+        <li>Move at least an arm's length away from metal, magnets, speakers, laptops and phone-case magnets.</li>
+        <li>Keep the USB cable loose so you can turn the board all the way round.</li>
+      </ol>
+      <p>Calibrate again whenever you move the compass into a new case or mount it somewhere new.</p>` };
+
+  const LEVEL = { id: "level", title: "Level the tilt sensor", next: "Next", render: () => `
+      <p>Put the compass on a flat, level table (a phone spirit-level app helps). Don't touch it, then tap <b>Level now</b>.</p>
+      <button id="wiz-level" style="width:100%">Level now</button>
+      <p id="levelmsg"></p>` };
+
+  const TURN = { id: "turn", title: "Turn it slowly in every direction", next: "Finish", render: hasTilt => `
+      <p>Pick it up. Keep it <b>flat</b> and turn it slowly round, like the hand of a clock, two or three times.
+      Then ${hasTilt ? "<b>tilt it</b> forwards, backwards and side to side while you turn, and wave it in a slow figure of 8. The tilting matters with a tilt sensor." : "tilt it a little and wave it in a slow figure of 8."}</p>
+      <div id="cov-wrap"><svg id="cov" viewBox="-110 -110 220 220"></svg></div>
+      <div id="covtext">0% covered</div>
+      <div class="bar"><div id="covbar"></div></div>
+      <p><small id="covhint">The ring fills in as you turn. Finish lights up once it is ${Math.round(TARGET * 100)}% full.</small></p>` };
+
+  const CHECK = { id: "check", title: "Check it", next: "Done", render: hasTilt => `
+      <div id="result"></div>
+      <div class="big" id="chk">---°</div>
+      <ol>
+        <li>${hasTilt ? "Hold the compass" : "Hold the compass level"} with the X arrow on the GY-273 pointing towards something whose direction you know, or use your phone's compass app to find north.</li>
+        <li>The reading above should match within a few degrees.</li>
+        <li>Now turn the board clockwise. The number should <b>go up</b>. If it goes down, tap the button below.</li>
+        ${hasTilt ? "<li>Tilt it gently. The reading should stay roughly the same.</li>" : ""}
+      </ol>
+      <button id="wiz-flip" class="secondary" style="width:100%">It turns the wrong way: reverse it</button>
+      <p><small>Want true north rather than magnetic north? Close this and set your declination.</small></p>` };
+
+  function drawCoverage() {
+    const svg = $("cov"); if (!svg) return;
+    let html = "";
+    for (let i = 0; i < BINS; i++) {
+      // slice i covers angles i*10..(i+1)*10 degrees, drawn to line up with the dots below (screen y is flipped)
+      const a0 = -(i / BINS) * 2 * Math.PI, a1 = -((i + 1) / BINS) * 2 * Math.PI + 0.03;
+      const p = (r, a) => `${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`;
+      html += `<path d="M${p(88, a0)} A88 88 0 0 0 ${p(88, a1)} L${p(105, a1)} A105 105 0 0 1 ${p(105, a0)} Z"
+        fill="${bins[i] ? "#22c55e" : "#334155"}"/>`;
+    }
+    if (pts.length) {   // raw readings around their centre, scaled to fit
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      const s = 78 / Math.max(1, (maxX - minX) / 2, (maxY - minY) / 2);
+      for (const [x, y] of pts.slice(-400)) {
+        html += `<circle cx="${((x - cx) * s).toFixed(1)}" cy="${(-(y - cy) * s).toFixed(1)}" r="2" fill="#38bdf8"/>`;
+      }
+    }
+    svg.innerHTML = html;
+    const c = coverage();
+    $("covtext").textContent = `${Math.round(c * 100)}% covered`;
+    $("covbar").style.width = `${Math.round(c * 100)}%`;
+    $("wiz-next").disabled = c < TARGET;
+    if (c >= TARGET) $("covhint").textContent = "That's enough. Give it a couple more turns with some tilting, then tap Finish.";
+  }
+
+  function hasTilt() { return !!(lastFlags & 8); }
+
+  function show(i) {
+    step = i;
+    const s = steps[i];
+    $("wiz-step").textContent = `Step ${i + 1} of ${steps.length}`;
+    $("wiz-title").textContent = s.title;
+    $("wiz-body").innerHTML = s.render(hasTilt());
+    $("wiz-next").textContent = s.next;
+    $("wiz-next").disabled = false;
+    $("wiz-back").textContent = s.id === "check" ? "Calibrate again" : "Cancel";
+    if (s.id === "level") {
+      $("wiz-next").disabled = true;
+      $("wiz-level").onclick = () => {
+        send("LEVEL"); levelling = true;
+        $("wiz-level").disabled = true;
+        $("levelmsg").textContent = "Levelling… keep still.";
+      };
+    }
+    if (s.id === "turn") { reset(); drawCoverage(); send("CAL"); calibrating = true; }
+    if (s.id === "check") {
+      showResult();
+      $("wiz-flip").onclick = () => { send("FLIP"); $("wiz-flip").textContent = "Reversed. Check again by turning clockwise."; };
+    }
+  }
+  const go = id => show(steps.findIndex(s => s.id === id));
+
+  function showResult() {
+    const dx = maxX - minX, dy = maxY - minY;
+    const ok = isFinite(dx) && dx >= 50 && dy >= 50;
+    const ratio = ok ? Math.min(dx, dy) / Math.max(dx, dy) : 0;
+    $("result").innerHTML = ok
+      ? `<p class="good"><b>Calibration saved on the ESP32.</b> ${ratio > 0.6 ? "The readings look good." : "The readings were a bit uneven, so something nearby may be magnetic. If the check below is off, move away from metal and calibrate again."}</p>`
+      : `<p class="bad"><b>That didn't work:</b> the compass barely saw any change. Make sure you turned it all the way round, then tap Calibrate again.</p>`;
+  }
+
+  function close(cancelled) {
+    if (calibrating && cancelled) send("END");
+    calibrating = false; levelling = false; step = -1; el.classList.remove("open");
+  }
+
+  $("wiz-next").onclick = () => {
+    const id = steps[step].id;
+    if (id === "turn") { send("END"); calibrating = false; go("check"); }
+    else if (id === "check") close(false);
+    else show(step + 1);
+  };
+  $("wiz-back").onclick = () => { if (steps[step].id === "check") go("turn"); else close(true); };
+
+  return {
+    open() {
+      steps = hasTilt() ? [READY, LEVEL, TURN, CHECK] : [READY, TURN, CHECK];
+      el.classList.add("open"); show(0);
+    },
+    disconnected() {
+      if (step < 0) return;
+      $("wiz-body").innerHTML = `<p class="bad">The compass disconnected. Close this, reconnect and try again.</p>`;
+      $("wiz-next").disabled = true; calibrating = false; levelling = false;
+    },
+    onReading(h, x, y, flags) {
+      const id = step >= 0 ? steps[step].id : null;
+      if (id === "turn" && calibrating) {
+        pts.push([x, y]);
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        // work out coverage from all points around the current centre (the centre moves as we learn more)
+        bins.fill(false);
+        if (pts.length > 10 && maxX - minX > 20 && maxY - minY > 20) {
+          const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+          for (const [px, py] of pts) {
+            let a = Math.atan2(py - cy, px - cx); if (a < 0) a += 2 * Math.PI;
+            bins[Math.floor(a / (2 * Math.PI) * BINS) % BINS] = true;
+          }
+        }
+        // the ESP32 stopped on its own (60 s limit)
+        if (wasCalibrating && !(flags & 1)) { calibrating = false; go("check"); }
+        else drawCoverage();
+      }
+      if (id === "level" && levelling && wasLevelling && !(flags & 32)) {
+        levelling = false;
+        $("levelmsg").innerHTML = `<span class="good">Levelled. Tap Next.</span>`;
+        $("wiz-next").disabled = false;
+      }
+      wasCalibrating = !!(flags & 1);
+      wasLevelling = !!(flags & 32);
+      if (id === "check" && $("chk")) $("chk").textContent = Math.round(h) % 360 + "°";
+    },
+  };
+})();
+</script>
+</body>
+</html>
