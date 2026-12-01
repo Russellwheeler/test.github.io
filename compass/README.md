@@ -13,11 +13,11 @@ Files:
 |---|---|
 | VCC | 3V3 (not 5V) |
 | GND | GND |
-| SDA | GPIO21 |
-| SCL | GPIO22 |
+| SDA | GPIO23 |
+| SCL | GPIO19 |
 | DRDY | not connected |
 
-If your SDA/SCL wires go to different pins, that's fine. The program tries the common pin pairs and prints which ones it found. To force your own pins, change `SDA_PIN` and `SCL_PIN` near the top of `main.py`.
+These are the pins your board uses. If you rewire to other common pins (such as GPIO21/22), that's fine. The program tries the common pin pairs and prints which ones it found. To force your own pins, change `SDA_PIN` and `SCL_PIN` near the top of `main.py`.
 
 Mount the GY-273 flat. The **X arrow** printed on the board is the direction the compass points.
 

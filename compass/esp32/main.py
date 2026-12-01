@@ -1,7 +1,7 @@
 # ESP32 Bluetooth digital compass
 # MicroPython - reads a GY-273 magnetometer and sends the heading over Bluetooth LE.
 #
-# Wiring (GY-273 -> ESP32):  VCC -> 3V3,  GND -> GND,  SDA -> GPIO21,  SCL -> GPIO22
+# Wiring (GY-273 -> ESP32):  VCC -> 3V3,  GND -> GND,  SDA -> GPIO23,  SCL -> GPIO19 (Russ's wiring; other common pins are tried too)
 #
 # Works with all three chips sold on GY-273 boards:
 #   HMC5883L (I2C address 0x1E), QMC5883L (0x0D), QMC5883P (0x2C)
@@ -28,8 +28,8 @@ from machine import I2C, Pin
 from micropython import const
 
 # ---------------------------------------------------------------- settings
-SDA_PIN = 21
-SCL_PIN = 22
+SDA_PIN = 23          # Russ's board: SDA on GPIO23
+SCL_PIN = 19          # Russ's board: SCL on GPIO19
 LED_PIN = 2          # blue LED on most ESP32 dev boards
 BUTTON_PIN = 0       # the BOOT button
 DEVICE_NAME = "ESP32-Compass"
@@ -282,7 +282,7 @@ def heading_from(x, y, z, accel):
 
 def find_i2c():
     """Use SDA_PIN/SCL_PIN, but also try other common pin pairs in case the wires differ."""
-    pairs = [(SDA_PIN, SCL_PIN), (SCL_PIN, SDA_PIN), (4, 5), (5, 4),
+    pairs = [(SDA_PIN, SCL_PIN), (SCL_PIN, SDA_PIN), (21, 22), (22, 21), (23, 19), (19, 23), (4, 5), (5, 4),
              (32, 33), (33, 32), (25, 26), (26, 25), (18, 19), (19, 18), (16, 17), (17, 16)]
     for sda, scl in pairs:
         try:
