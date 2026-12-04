@@ -4,6 +4,10 @@
 # True: a fake treadmill. The phone app can set its speed and incline (Faster/Slower,
 # workouts, HR target), and the BOOT button starts/stops a built-in 15-minute workout.
 SIMULATE = True
+# With SIMULATE: take the incline from the real MPU-6050 instead of emulating it, so you can test the
+# tilt sensor before the speed sensor is fitted. Tilt the sensor by hand and watch the incline on the phone.
+# Falls back to the emulated incline if no MPU-6050 answers.
+REAL_INCLINE = True
 
 DEVICE_NAME = "ESP32 Treadmill"   # what the phone shows when you connect
 

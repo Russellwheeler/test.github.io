@@ -64,6 +64,9 @@ class PulseSpeed:
         return self.count
 
 
+CHIPS = {0x68: "MPU-6050", 0x70: "MPU-6500", 0x71: "MPU-9250", 0x73: "MPU-9255", 0x98: "MPU-6050 clone"}
+
+
 class Tilt:
     """MPU-6050 accelerometer fixed to the deck. Heavily smoothed: the deck shakes when you run."""
 
@@ -73,14 +76,21 @@ class Tilt:
         self.zero = 0.0
         self.flip = False
         self.last = time.ticks_ms()
+        self.chip = None
         try:
             self.i2c = I2C(0, scl=Pin(config.I2C_SCL), sda=Pin(config.I2C_SDA), freq=400_000)
             self.i2c.writeto_mem(config.MPU_ADDR, 0x6B, b"\x00")   # wake
+            time.sleep_ms(50)
+            who = self.i2c.readfrom_mem(config.MPU_ADDR, 0x75, 1)[0]
+            self.chip = CHIPS.get(who, "unknown MPU (WHO_AM_I 0x%02x)" % who)
             self.i2c.writeto_mem(config.MPU_ADDR, 0x1A, b"\x06")   # on-chip low-pass ~5 Hz
             self.i2c.writeto_mem(config.MPU_ADDR, 0x1C, b"\x00")   # +-2 g
+            if who in (0x70, 0x71, 0x73):                            # MPU-6500/9250: accel has its own filter
+                self.i2c.writeto_mem(config.MPU_ADDR, 0x1D, b"\x06")
             self.ok = True
+            print("tilt sensor:", self.chip)
         except OSError:
-            print("no MPU-6050 found - incline will be 0")
+            print("no MPU-6050 found at 0x%02x - check the wiring" % config.MPU_ADDR)
 
     def update(self):
         now = time.ticks_ms()
@@ -143,7 +153,12 @@ class SimTreadmill:
     or start PROGRAM with the BOOT button."""
     simulated = True
 
-    def __init__(self, settings):
+    def __init__(self, settings, tilt=None):
+        # tilt: a working Tilt when the incline comes from the real MPU-6050 (config.REAL_INCLINE)
+        self.tilt = tilt if tilt and tilt.ok else None
+        if self.tilt:
+            self.tilt.zero = settings.get("inc_zero", 0.0)
+            self.tilt.flip = config.INCLINE_FLIP
         self.target_kmh = 0.0
         self.target_inc = 0.0
         self.kmh = 0.0
@@ -153,6 +168,8 @@ class SimTreadmill:
         self.prog_start = None
 
     def update(self):
+        if self.tilt:
+            self.tilt.update()
         now = time.ticks_ms()
         dt = time.ticks_diff(now, self.last) / 1000
         if dt < 0.05:
@@ -183,6 +200,8 @@ class SimTreadmill:
         return self.dist
 
     def incline(self):
+        if self.tilt:
+            return self.tilt.percent()
         return round(self.inc * 2) / 2           # treadmills step in 0.5 %
 
     # commands from the phone (FTMS control point)

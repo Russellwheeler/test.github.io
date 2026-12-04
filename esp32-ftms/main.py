@@ -3,6 +3,8 @@
 #
 # Blue LED: short flash every 2 s = waiting for the phone, on = connected, fast flashing = calibrating.
 # BOOT button:  emulator - press to start/stop the built-in workout
+#               emulator with the real MPU-6050 (REAL_INCLINE) - hold 3 s (1 flash) and let go,
+#                                with the sensor level, to zero the incline
 #               real sensors - press with the treadmill at 0 % to zero the incline;
 #                              hold 3 s with the belt at CAL_SPEED_KMH to calibrate speed (20 s)
 #               hold 8 s - forget the heart-rate strap and pair with the next one found
@@ -13,7 +15,7 @@ from machine import Pin
 import config
 import ftms
 from hr import HeartRate
-from sensors import RealTreadmill, SimTreadmill
+from sensors import RealTreadmill, SimTreadmill, Tilt
 
 SETTINGS = "settings.json"
 
@@ -32,7 +34,11 @@ def save(s):
 
 
 settings = load()
-tm = SimTreadmill(settings) if config.SIMULATE else RealTreadmill(settings)
+if config.SIMULATE:
+    tm = SimTreadmill(settings, Tilt() if getattr(config, "REAL_INCLINE", False) else None)
+else:
+    tm = RealTreadmill(settings)
+real_tilt = getattr(tm, "tilt", None)          # the MPU-6050, when it's in use and answering
 led = Pin(config.LED_PIN, Pin.OUT, value=0)
 button = Pin(config.BUTTON_PIN, Pin.IN, Pin.PULL_UP)
 
@@ -60,6 +66,8 @@ def on_control(op, p):
         announced["kmh"] = tm.target_kmh
         return ftms.OK
     if op == ftms.OP_INCLINE:
+        if tm.tilt:
+            return ftms.NOT_SUPPORTED          # the incline comes from the MPU-6050
         if len(p) < 2:
             return ftms.INVALID_PARAMETER
         tm.set_incline(struct.unpack("<h", p[:2])[0] / 10)
@@ -74,8 +82,9 @@ def on_control(op, p):
     return ftms.NOT_SUPPORTED
 
 
-bt = ftms.Ftms(config.DEVICE_NAME, tm.simulated, on_control, config)
-print("advertising as", config.DEVICE_NAME, "(emulated)" if tm.simulated else "")
+bt = ftms.Ftms(config.DEVICE_NAME, tm.simulated, on_control, config, incline_control=not real_tilt)
+print("advertising as", config.DEVICE_NAME,
+      ("(emulated speed, incline from the MPU-6050)" if real_tilt else "(emulated)") if tm.simulated else "")
 hr = None
 if config.HR_STRAP:
     hr = HeartRate(bt.ble, settings, lambda: save(settings))
@@ -94,16 +103,23 @@ def short_press():
             tm.start_program()                 # speed changes reach the phone as status updates
             print("workout started")
     elif tm.tilt.ok:
-        tm.tilt.zero = tm.tilt.raw_deg()
-        settings["inc_zero"] = tm.tilt.zero
-        save(settings)
-        print("incline zeroed")
-        flash(3)
+        zero_incline()
+
+
+def zero_incline():
+    tm.tilt.zero = tm.tilt.raw_deg()
+    settings["inc_zero"] = tm.tilt.zero
+    save(settings)
+    print("incline zeroed")
+    flash(3)
 
 
 def long_press():
     global cal
-    if not tm.simulated:
+    if tm.simulated:
+        if real_tilt:
+            flash(1)                           # let go now to zero the incline (on release)
+    else:
         cal = (time.ticks_ms(), tm.speed.pulses())
         print("calibrating speed: keep the belt at %.1f km/h for 20 s" % config.CAL_SPEED_KMH)
 
@@ -160,6 +176,8 @@ while True:
     elif pressed_at is not None:
         if not long_done and time.ticks_diff(now, pressed_at) > 50:
             short_press()
+        elif long_done is True and tm.simulated and real_tilt:
+            zero_incline()                     # held 3-8 s
         pressed_at = None
 
     # elapsed time and elevation, integrated 4x a second
@@ -183,7 +201,7 @@ while True:
         if abs(tm.target_kmh - announced["kmh"]) > 0.01:
             announced["kmh"] = tm.target_kmh
             bt.status(b"\x05" + struct.pack("<H", int(tm.target_kmh * 100)))
-        if abs(tm.target_inc - announced["inc"]) > 0.01:
+        if not real_tilt and abs(tm.target_inc - announced["inc"]) > 0.01:
             announced["inc"] = tm.target_inc
             bt.status(b"\x06" + struct.pack("<h", int(tm.target_inc * 10)))
 

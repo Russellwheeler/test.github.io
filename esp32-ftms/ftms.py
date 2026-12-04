@@ -51,10 +51,11 @@ def _adv(name):
 
 
 class Ftms:
-    """on_control(op, params) -> result code. Pass control=False for a treadmill the board can't drive.
+    """on_control(op, params) -> result code. Pass control=False for a treadmill the board can't drive,
+    and incline_control=False when it can set the speed but not the incline.
     Set .central_irq to receive the BLE events of the board's own connections (the HR strap)."""
 
-    def __init__(self, name, control, on_control, cfg):
+    def __init__(self, name, control, on_control, cfg, incline_control=True):
         self.on_control = on_control
         self.central_irq = None
         self.conns = set()
@@ -78,7 +79,7 @@ class Ftms:
         # Features: total distance, inclination, elevation gain, heart rate, elapsed time.
         # Target settings (only when we accept control): speed, inclination.
         features = (1 << 2) | (1 << 3) | (1 << 4) | (1 << 10) | (1 << 12)
-        targets = 0b11 if control else 0
+        targets = (0b01 | (0b10 if incline_control else 0)) if control else 0
         self.ble.gatts_write(self.h_feature, struct.pack("<II", features, targets))
         self.ble.gatts_write(self.h_speed, struct.pack("<HHH", 50, int(cfg.MAX_SPEED_KMH * 100), 10))
         self.ble.gatts_write(self.h_incline, struct.pack("<hhH", int(cfg.MIN_INCLINE * 10),

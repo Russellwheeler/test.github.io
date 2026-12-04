@@ -12,6 +12,26 @@ treadmills (Zwift, Kinomap…) can connect too, and they also see the ESP32 as a
 - Pressing the board's **BOOT** button runs a built-in 15-minute workout. The phone follows each speed
   change the way it follows changes made on a treadmill's console.
 
+## Testing the MPU-6050 before the speed sensor
+With `SIMULATE = True` and `REAL_INCLINE = True` (the defaults), the speed is emulated but the
+**incline comes from the real MPU-6050**. Wire just the MPU-6050 (see *Wiring* below) and:
+
+1. **Check the wiring:** open `mpu_test.py` in Thonny and press **Run** (or `mpremote run mpu_test.py`).
+   It should say `chip: MPU-6050` and print the tilt twice a second. Lay it flat, then tilt one end up:
+   the column (X % or Y %) that climbs is the axis that should point along the belt. Press Stop when done.
+   - *found: nothing* → check VCC to 3V3, GND, SDA to D21, SCL to D22 (not swapped).
+   - *found: ['0x69']* → set `MPU_ADDR = 0x69` in `config.py`.
+2. In `config.py`, set `INCLINE_AXIS` (0 = X, 1 = Y) to match.
+3. Copy the files to the board and restart (see *Install*), then connect the web app.
+   Start a speed from the app (or press BOOT for the built-in workout) and **tilt the sensor by hand**:
+   the app's incline follows it, smoothed over about 2 seconds.
+4. **Zero it:** lay the sensor level (or set the treadmill to 0 %), **hold BOOT for 3 s** until the LED
+   flashes once, and let go. Saved in `settings.json`. If uphill shows as negative, set `INCLINE_FLIP = True`.
+
+In this mode the app can set the speed but not the incline (the board tells it so), and the built-in
+workout's incline steps are ignored. No sensor found? It falls back to the emulated incline and says so
+in `mpremote repl` / Thonny's shell.
+
 ## Install
 1. Flash **MicroPython 1.23 or newer** (the *ESP32_GENERIC* build) from
    [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/):
@@ -48,6 +68,7 @@ for the display, the FIT file and HR-target mode. No separate pairing is needed 
 | short flash every 2 s | waiting for a phone |
 | on | phone connected |
 | fast flashing | calibrating speed |
+| 1 flash while holding BOOT | 3 s reached: let go to zero the incline (MPU test mode) |
 | 3 quick flashes | setting saved |
 | 5 quick flashes | heart-rate strap forgotten |
 
@@ -68,6 +89,8 @@ Mounting tips: see [the CYD version's notes](../treadmill-cyd/README.md#mounting
   and keep it steady for 20 s while the LED flashes fast.
 
 Both are saved in `settings.json` on the board.
+
+`mpu_test.py` is a wiring check only; the board doesn't need it copied over.
 
 ## What it sends
 - **Treadmill Data**, once a second: speed, total distance, incline and ramp angle, elevation gain,
