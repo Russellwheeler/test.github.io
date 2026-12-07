@@ -7,8 +7,11 @@
 # the Gym app uses for calibration.
 #
 # Wiring (ESP32-C3 SuperMini, other C3 boards are the same GPIO numbers):
-#   Proximity sensor (NPN type, e.g. LJ12A3-4-Z/BX):
-#       brown -> 5V,  blue -> GND,  black -> GPIO3   (plus a 10k resistor from GPIO3 to 3V3)
+#   NJK-5002C Hall sensor (NPN, normally open), sensing the magnet glued to the front roller pulley:
+#       brown -> 5V,  blue -> GND,
+#       black -> Schottky diode (e.g. 1N5819 or BAT85), stripe end to the black wire -> GPIO3
+#       plus a 10k resistor from GPIO3 to 3V3
+#   (many NJK-5002Cs pull their output up to 5V inside; the diode stops that reaching the 3.3V pin)
 #   MPU6050 (GY-521):  VCC -> 3V3,  GND -> GND,  SDA -> GPIO5,  SCL -> GPIO6
 #
 # Commands (sent by the phone app, text):

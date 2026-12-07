@@ -24,10 +24,10 @@ Sessions are uploaded as a FIT file, so Intervals.icu gets every second of speed
 ## 1. Parts for the treadmill
 
 - ESP32-C3 board (e.g. ESP32-C3 SuperMini)
-- Inductive proximity sensor, **NPN** type, e.g. **LJ12A3-4-Z/BX** (4 mm sensing distance). Do **not** use a PNP type: its output would put 5-36 V into the ESP32 pin.
+- **NJK-5002C Hall sensor** (NPN, normally open, 5-30 V) with the round magnet that comes with it
 - MPU6050 (GY-521) board for the incline
-- 10 kΩ resistor, a USB power supply, a few wires
-- A steel target on the front roller: a bolt head, a set screw on the pulley, or a small steel plate glued on
+- A **Schottky diode** (1N5819, BAT85, BAT43 or similar) and a **10 kΩ resistor**
+- A USB power supply, a few wires, and strong glue (epoxy) for the magnet
 
 ## 2. Wiring
 
@@ -35,17 +35,20 @@ Sessions are uploaded as a FIT file, so Intervals.icu gets every second of speed
 |---|---|
 | Sensor brown (+) | 5V |
 | Sensor blue (−) | GND |
-| Sensor black (signal) | GPIO3, plus the 10 kΩ resistor from GPIO3 to 3V3 |
+| Sensor black (signal) | Schottky diode, **striped end to the black wire**, other end to GPIO3 |
+| 10 kΩ resistor | between GPIO3 and 3V3 |
 | MPU6050 VCC | 3V3 |
 | MPU6050 GND | GND |
 | MPU6050 SDA | GPIO5 |
 | MPU6050 SCL | GPIO6 |
 
-The LJ12A3 is rated 6-36 V but nearly all of them work fine from 5 V. If yours doesn't flicker its little red LED when a bolt passes, power the brown wire from a 12 V supply instead (join that supply's − to GND). The signal stays safe because the NPN output only ever pulls the pin down to GND; the resistor pulls it up to 3.3 V.
+Why the diode: many NJK-5002Cs have a pull-up resistor inside that holds the black wire at the supply voltage (5 V) when no magnet is near, and the C3's pins only take 3.3 V. The diode lets the sensor pull GPIO3 down to GND when the magnet passes but never lets 5 V through; the 10 kΩ resistor pulls GPIO3 up to 3.3 V the rest of the time. Use a Schottky type: an ordinary 1N4148/1N4001 drops too much voltage for the C3 to see a clean "low".
+
+No diode to hand? Check first: power the sensor from 5 V, keep the magnet away and measure black-to-GND with a multimeter. If it reads about 0 V (no internal pull-up), you can wire black straight to GPIO3 with the 10 kΩ resistor. If it reads about 5 V, you need the diode.
 
 ## 3. Mounting
 
-**Speed sensor:** fix the sensor on a bracket by the front roller's pulley (under the motor cover), pointing at the side of the pulley, so the steel target passes 1-3 mm in front of its tip once per turn. Its red LED lights each time the target passes. Keep the wires clear of the drive belt and flywheel.
+**Speed sensor:** glue the magnet to the flat side of the front roller's pulley (under the motor cover), near its outer edge. Clean it first and use epoxy; it spins fast. Mount the sensor on one of its brackets so its blue tip points at the pulley and the magnet passes 3-8 mm in front of it once per turn. Turn the belt slowly by hand: the sensor's red LED should light each time the magnet goes past. If it never lights, the magnet is the wrong way round (these sensors only react to one pole), so turn it over. Keep the wires clear of the drive belt and flywheel. Use **one** magnet (or set "Magnets on roller" in the app if you fit more).
 
 **Incline sensor:** screw the MPU6050 flat to the treadmill **frame that tilts with the deck** (not the uprights or the floor base), with the **X arrow pointing to the front** of the treadmill. Inside the motor cover is a good spot. Keep it away from the motor if you can; it only measures tilt, so the motor's magnetism doesn't matter, but vibration does, so fix it firmly.
 
@@ -86,7 +89,7 @@ Ctrl+] leaves the REPL.
 
 In the app, choose **Treadmill**, connect to **Treadmill-C3**, then open **Treadmill setup and calibration**:
 
-1. **Speed:** set the treadmill to a steady speed you use a lot (e.g. 10 km/h), walk or run on it, type that speed in and tap **Calibrate speed**. (Or, under "by hand", enter the roller diameter and the number of targets and tap Save.)
+1. **Speed:** set the treadmill to a steady speed you use a lot (e.g. 10 km/h), walk or run on it, type that speed in and tap **Calibrate speed**. (Or, under "by hand", enter the roller diameter and the number of magnets and tap Save.)
 2. **Incline:** set the treadmill to 0% and tap **Set level (0%)**. Raise it: if it reads negative, tap **Reverse incline**.
 
 Settings are saved on the ESP32.
@@ -109,7 +112,7 @@ The ESP32 shows up as a standard Bluetooth FTMS treadmill, so Zwift, Kinomap and
 
 ## Troubleshooting
 
-- **Speed reads 0:** watch the sensor's red LED as the belt turns; move it closer to the target (1-3 mm). Check the REPL shows pulses going up.
-- **Speed jumps around or reads double:** more than one bit of metal passes the sensor per turn, or the gap is on the edge of range. Use a single clear target and recalibrate.
+- **Speed reads 0:** turn the belt by hand and watch the sensor's red LED. Not lighting: move it closer to the magnet or turn the magnet over. LED lights but the REPL shows no pulses: check the diode is the right way round (stripe to the black wire) and the 10 kΩ resistor goes to 3V3.
+- **Speed jumps around or reads double:** the magnet is on the edge of range, or the pulley's steel catches the field twice. Move the sensor a little closer and recalibrate.
 - **Incline drifts while running:** fix the MPU6050 more firmly; it is smoothed over about a second so it reacts calmly to changes.
 - **Upload says the key wasn't accepted:** paste it again (no spaces) and keep Athlete ID at 0.
