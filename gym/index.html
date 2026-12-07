@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Home Gym</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --line: #334155; --text: #f1f5f9; --muted: #94a3b8;
+    --accent: #38bdf8; --hr: #ef4444; --ok: #22c55e; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 12px 16px 40px;
+  }
+  .wrap { width: 100%; max-width: 460px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  h1 { font-size: 1.2rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  .status { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .status span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; display: inline-block; }
+  .dot.on { background: var(--ok); }
+  .card { background: var(--card); border-radius: 14px; padding: 12px; margin-top: 10px; }
+  button {
+    font: inherit; border: 0; border-radius: 10px; padding: 12px 14px; cursor: pointer;
+    background: var(--accent); color: #082f49; font-weight: 600;
+  }
+  button.secondary { background: var(--line); color: var(--text); }
+  button.danger { background: #7f1d1d; color: #fee2e2; }
+  button.go { background: var(--ok); color: #052e16; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row + .row { margin-top: 10px; }
+  .row > button { flex: 1; }
+  label, small { color: var(--muted); }
+  label { font-size: .9rem; }
+  input, select { font: inherit; padding: 10px; border-radius: 10px; border: 1px solid #475569; background: var(--bg); color: var(--text); min-width: 0; }
+  input[type=number] { width: 100px; }
+  input[type=checkbox] { width: 20px; height: 20px; padding: 0; }
+  details > summary { cursor: pointer; color: var(--muted); }
+  details[open] > summary { margin-bottom: 10px; }
+  a { color: var(--accent); }
+
+  /* machine picker */
+  .seg { display: flex; background: var(--card); border-radius: 12px; padding: 4px; margin-top: 10px; }
+  .seg button { flex: 1; background: transparent; color: var(--muted); padding: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .seg button.sel { background: var(--accent); color: #082f49; }
+  .seg svg { width: 22px; height: 22px; }
+
+  /* live numbers */
+  #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .tile { background: var(--card); border-radius: 14px; padding: 10px 12px; min-height: 84px; }
+  .tile .k { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .tile .v { font-size: clamp(1.9rem, 9vw, 2.6rem); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tile .u { font-size: .85rem; color: var(--muted); font-weight: 400; margin-left: 2px; }
+  .tile.wide { grid-column: span 2; }
+  .tile.wide .v { font-size: clamp(2.6rem, 14vw, 3.6rem); text-align: center; }
+  .tile.wide .k { text-align: center; }
+  #tiles .tile:last-child:nth-child(even) { grid-column: span 2; }
+  #t-hr .v { color: var(--hr); }
+  .zone { float: right; font-size: .75rem; padding: 2px 8px; border-radius: 8px; background: var(--line); color: var(--text); }
+  #chart { width: 100%; height: 110px; display: block; margin-top: 10px; background: var(--card); border-radius: 14px; }
+
+  #note { min-height: 1.3em; color: var(--warn); font-size: .9rem; text-align: center; margin: 8px 0 0; }
+  #controls { margin-top: 10px; }
+  #controls button { font-size: 1.1rem; padding: 16px; }
+  #state { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 6px; min-height: 1.2em; }
+
+  /* history */
+  .hist { border-top: 1px solid var(--line); padding: 10px 0; }
+  .hist:first-of-type { border-top: 0; }
+  .hist .t { font-weight: 600; }
+  .hist .s { color: var(--muted); font-size: .85rem; margin: 2px 0 8px; }
+  .hist .row button { padding: 8px 10px; font-size: .85rem; flex: 0 1 auto; }
+  .badge { font-size: .75rem; padding: 2px 8px; border-radius: 8px; margin-left: 6px; font-weight: 600; }
+  .badge.ok { background: #14532d; color: #bbf7d0; }
+  .badge.no { background: #78350f; color: #fde68a; }
+
+  /* modal */
+  #modal { position: fixed; inset: 0; background: rgba(2,6,23,.92); display: none; overflow-y: auto; padding: 16px; z-index: 10; }
+  #modal.open { display: block; }
+  #modal .panel { max-width: 440px; margin: 0 auto; background: var(--card); border-radius: 16px; padding: 18px; }
+  .sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  .sum div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+  .sum b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+  .sum span { color: var(--muted); font-size: .78rem; }
+  #up-msg { min-height: 1.3em; margin: 8px 0; }
+  .good { color: var(--ok); } .bad { color: var(--hr); }
+  .mono { font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted); }
+  .recording header h1::after { content: " ●"; color: var(--hr); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Home Gym</h1>
+    <div class="status">
+      <span><i class="dot" id="mdot"></i><span id="mtext">Treadmill</span></span>
+      <span><i class="dot" id="hdot"></i>HR</span>
+    </div>
+  </header>
+
+  <div class="seg" id="picker" role="tablist" aria-label="Machine">
+    <button data-m="treadmill" role="tab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 19h15l3-7"/><circle cx="13" cy="4" r="2"/><path d="M8 15l3-4 3 2 1-4M11 11l-1-3 3-1 2 2 3 0"/></svg>
+      Treadmill</button>
+    <button data-m="rower" role="tab">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 18h20"/><circle cx="9" cy="6" r="2"/><path d="M7 15l2-6 5 2 6-1M9 9l-3 6"/></svg>
+      Rower</button>
+  </div>
+
+  <div class="row" style="margin-top:10px">
+    <button id="cmachine">Connect treadmill</button>
+    <button id="chr" class="secondary">Connect heart strap</button>
+  </div>
+  <div id="note"></div>
+
+  <div id="tiles"></div>
+  <canvas id="chart" width="900" height="220" aria-label="Heart rate and speed graph"></canvas>
+
+  <div id="controls" class="row">
+    <button id="start" class="go">Start</button>
+    <button id="pause" class="secondary" hidden>Pause</button>
+    <button id="finish" class="danger" hidden>Finish</button>
+  </div>
+  <div id="state"></div>
+
+  <div class="card" id="setup-card">
+    <details id="setup">
+      <summary>Treadmill setup and calibration</summary>
+      <div id="setup-body"></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <details id="settings">
+      <summary>Settings and Intervals.icu</summary>
+      <div class="row"><label for="s-key" style="flex:1">Intervals.icu API key</label></div>
+      <div class="row"><input id="s-key" type="password" autocomplete="off" style="flex:1" placeholder="paste your API key"></div>
+      <div class="row"><small>Find it on intervals.icu: Settings &gt; Developer Settings &gt; API key. It is only stored on this phone.</small></div>
+      <div class="row">
+        <label for="s-ath">Athlete ID</label><input id="s-ath" style="width:120px" placeholder="0">
+        <small>0 = the key's owner</small>
+      </div>
+      <div class="row"><label><input id="s-auto" type="checkbox"> Upload automatically when I finish</label></div>
+      <div class="row"><button id="s-test" class="secondary">Test connection</button></div>
+      <div class="row"><span id="s-msg"></span></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <div class="row"><label for="s-max" style="width:130px">Max heart rate</label><input id="s-max" type="number" min="100" max="230"></div>
+      <div class="row"><label for="s-wt" style="width:130px">Weight (kg)</label><input id="s-wt" type="number" min="30" max="200" step="0.5"></div>
+      <div class="row"><label for="s-units" style="width:130px">Treadmill units</label>
+        <select id="s-units"><option value="km">km, km/h</option><option value="mi">miles, mph</option></select></div>
+      <div class="row"><label><input id="s-pause" type="checkbox"> Auto-pause when the belt / flywheel stops</label></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Sessions</h2>
+    <div id="history"><small>No sessions yet.</small></div>
+  </div>
+</div>
+
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <div class="panel">
+    <h2 id="m-title"></h2>
+    <div id="m-body"></div>
+    <div id="up-msg"></div>
+    <div class="row">
+      <button id="m-up">Upload to Intervals.icu</button>
+    </div>
+    <div class="row">
+      <button id="m-fit" class="secondary">Download FIT file</button>
+      <button id="m-close" class="secondary">Done</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const DEMO = /[?&]demo\b/.test(location.search);
+
+// ---------------------------------------------------------------- Bluetooth ids
+const FTMS = 0x1826, TREADMILL_DATA = 0x2acd, ROWER_DATA = 0x2ad1;
+const HRS = "heart_rate", HRM = "heart_rate_measurement";
+const OWN = "6d710001-5b3e-4f0a-9c55-2a7e1f0c7a11";      // ESP32-C3 treadmill private service
+const OWN_DATA = "6d710002-5b3e-4f0a-9c55-2a7e1f0c7a11";
+const OWN_CMD = "6d710003-5b3e-4f0a-9c55-2a7e1f0c7a11";
+
+// ---------------------------------------------------------------- storage
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("gym." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("gym." + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { localStorage.removeItem("gym." + k); },
+};
+const cfg = Object.assign({ machine: "treadmill", units: "km", maxHr: 185, weight: 75, apiKey: "", athlete: "0",
+  autoUpload: true, autoPause: true }, store.get("cfg", {}));
+const saveCfg = () => store.set("cfg", cfg);
+
+// ---------------------------------------------------------------- machines
+const MACHINES = {
+  treadmill: {
+    name: "Treadmill", connect: "Connect treadmill", sport: "Run", fitSport: [1, 1],   // running, treadmill
+    activity: "Treadmill run",
+    tiles: ["time", "dist", "speed", "pace", "incline", "hr", "climb", "avgpace"],
+  },
+  rower: {
+    name: "Rower", connect: "Connect rower", sport: "Rowing", fitSport: [15, 14],     // rowing, indoor rowing
+    activity: "Indoor row",
+    tiles: ["time", "dist", "pace500", "spm", "power", "hr", "strokes", "avg500"],
+  },
+};
+const M = () => MACHINES[cfg.machine];
+
+// ---------------------------------------------------------------- formatting
+const pad = n => String(n).padStart(2, "0");
+function fmtTime(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+function fmtPace(secs) { return !isFinite(secs) || secs <= 0 || secs > 5999 ? "--:--" : `${Math.floor(secs / 60)}:${pad(Math.round(secs % 60) % 60)}`; }
+const MI = 1609.344;
+const mi = () => cfg.units === "mi";
+const distUnit = () => mi() ? "mi" : "km";
+function fmtDist(m) {
+  if (cfg.machine === "rower") return { v: Math.round(m).toLocaleString(), u: "m" };
+  return { v: (m / (mi() ? MI : 1000)).toFixed(2), u: distUnit() };
+}
+const speedOut = ms => ms * (mi() ? 2.236936 : 3.6);
+const pacePer = ms => ms > 0.1 ? (mi() ? MI : 1000) / ms : NaN;   // seconds per km or mile
+
+// ---------------------------------------------------------------- live state
+const live = { speed: 0, grade: 0, spm: 0, power: 0, hr: 0, machineHr: 0, mpp: 0, rate: 0, flags: 0, own: false,
+  machineAt: 0, hrAt: 0 };
+const counters = {};
+function counterDelta(name, value) {
+  const prev = counters[name];
+  counters[name] = value;
+  if (prev == null) return 0;
+  const d = value - prev;
+  return d < 0 ? Math.max(0, value) : d;      // device restarted: count from zero again
+}
+
+// ---------------------------------------------------------------- session
+let session = null;           // the one being recorded
+let ticker = null;
+
+function newSession() {
+  return { id: Date.now(), machine: cfg.machine, start: Date.now(), samples: [], dist: 0, moving: 0, ascent: 0, alt: 0,
+    strokes: 0, kcal: 0, paused: false, autoPaused: false, lastTick: Date.now(), stillSince: 0 };
+}
+
+function moving() {
+  return cfg.machine === "rower" ? live.spm > 0 || live.speed > 0.2 : live.speed > 0.2;
+}
+
+function addDistance(d) {
+  if (!session || session.paused || !(d > 0) || d > 200) return;
+  session.dist += d;
+  if (cfg.machine === "treadmill") {
+    const rise = d * live.grade / 100;
+    session.alt += rise;
+    if (rise > 0) session.ascent += rise;
+  }
+}
+
+function tick() {
+  if (!session) return;
+  const now = Date.now(), dt = (now - session.lastTick) / 1000;
+  session.lastTick = now;
+  const isMoving = moving();
+  if (cfg.autoPause && !session.paused) {
+    if (isMoving) { session.stillSince = 0; session.autoPaused = false; }
+    else {
+      if (!session.stillSince) session.stillSince = now;
+      if (now - session.stillSince > 3000) session.autoPaused = true;
+    }
+  } else session.autoPaused = false;
+  if (!session.paused && !session.autoPaused && dt > 0 && dt < 10) {
+    session.moving += dt;
+    const s = { t: Math.round(now / 1000), d: +session.dist.toFixed(2), v: +live.speed.toFixed(3) };
+    const hr = currentHr(); if (hr) s.hr = hr;
+    if (cfg.machine === "treadmill") { s.g = +live.grade.toFixed(1); s.a = +session.alt.toFixed(2); }
+    else { s.c = Math.round(live.spm); s.p = Math.max(0, Math.round(live.power)); }
+    session.samples.push(s);
+    if (session.samples.length % 15 === 0) store.set("current", session);   // survive a crash or closed tab
+  }
+  render();
+}
+
+function currentHr() {
+  const now = Date.now();
+  if (live.hr && now - live.hrAt < 5000) return live.hr;
+  if (live.machineHr && now - live.machineAt < 5000) return live.machineHr;
+  return 0;
+}
+
+// ---------------------------------------------------------------- tiles
+const TILE = {
+  time:    { k: "Time", wide: true, f: () => ({ v: fmtTime(session ? session.moving : 0) }) },
+  dist:    { k: "Distance", f: () => fmtDist(session ? session.dist : 0) },
+  speed:   { k: "Speed", f: () => ({ v: speedOut(live.speed).toFixed(1), u: mi() ? "mph" : "km/h" }) },
+  pace:    { k: "Pace", f: () => ({ v: fmtPace(pacePer(live.speed)), u: "/" + distUnit() }) },
+  avgpace: { k: "Avg pace", f: () => ({ v: session && session.moving > 5 ? fmtPace(pacePer(session.dist / session.moving)) : "--:--", u: "/" + distUnit() }) },
+  incline: { k: "Incline", f: () => ({ v: live.grade.toFixed(1), u: "%" }) },
+  climb:   { k: "Climbed", f: () => ({ v: Math.round(session ? session.ascent : 0), u: "m" }) },
+  hr:      { k: "Heart rate", f: () => { const h = currentHr(); return { v: h || "--", u: "bpm", z: h ? zone(h) : null }; } },
+  pace500: { k: "Pace", f: () => ({ v: fmtPace(live.speed > 0.2 ? 500 / live.speed : NaN), u: "/500m" }) },
+  avg500:  { k: "Avg pace", f: () => ({ v: session && session.moving > 5 && session.dist > 1 ? fmtPace(500 * session.moving / session.dist) : "--:--", u: "/500m" }) },
+  spm:     { k: "Stroke rate", f: () => ({ v: Math.round(live.spm), u: "spm" }) },
+  power:   { k: "Power", f: () => ({ v: Math.max(0, Math.round(live.power)), u: "W" }) },
+  strokes: { k: "Strokes", f: () => ({ v: session ? session.strokes : 0 }) },
+};
+const ZONES = [[0, "Z1", "#475569"], [.6, "Z2", "#0284c7"], [.7, "Z3", "#16a34a"], [.8, "Z4", "#d97706"], [.9, "Z5", "#dc2626"]];
+function zone(h) { let z = ZONES[0]; for (const x of ZONES) if (h >= x[0] * cfg.maxHr) z = x; return z; }
+
+function buildTiles() {
+  $("tiles").innerHTML = M().tiles.map(t => `<div class="tile${TILE[t].wide ? " wide" : ""}" id="t-${t}">
+    <div class="k">${TILE[t].k}<span class="zone" hidden></span></div><div class="v"></div></div>`).join("");
+}
+
+function render() {
+  for (const t of M().tiles) {
+    const el = $("t-" + t); if (!el) continue;
+    const r = TILE[t].f();
+    el.querySelector(".v").innerHTML = `${r.v}${r.u ? `<span class="u">${r.u}</span>` : ""}`;
+    const z = el.querySelector(".zone");
+    if (r.z) { z.hidden = false; z.textContent = r.z[1]; z.style.background = r.z[2]; } else if (r.z === null) z.hidden = true;
+  }
+  let st = "";
+  if (session) st = session.paused ? "Paused" : session.autoPaused ? "Auto-paused: start moving to carry on" : "Recording";
+  else if (!machine.connected && !DEMO) st = `Connect your ${M().name.toLowerCase()} and heart strap, then tap Start`;
+  $("state").textContent = st;
+  drawChart();
+}
+
+// ---------------------------------------------------------------- chart
+function drawChart() {
+  const c = $("chart"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  const s = session ? session.samples : [];
+  g.font = "22px system-ui"; g.fillStyle = "#94a3b8";
+  if (s.length < 2) { g.fillText("Heart rate and speed graph appears here once you start", 20, H / 2 + 8); return; }
+  const n = s.length, x = i => 10 + (W - 20) * i / (n - 1);
+  if (cfg.machine === "treadmill") {   // incline as a shaded area
+    const maxG = Math.max(5, ...s.map(p => Math.abs(p.g || 0)));
+    g.fillStyle = "rgba(148,163,184,.18)"; g.beginPath(); g.moveTo(x(0), H);
+    s.forEach((p, i) => g.lineTo(x(i), H - (Math.max(0, p.g || 0) / maxG) * H * .5)); g.lineTo(x(n - 1), H); g.fill();
+  }
+  const line = (vals, col, lo, hi) => {
+    if (!(hi > lo)) return;
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath();
+    let started = false;
+    vals.forEach((v, i) => { if (v == null) { started = false; return; }
+      const y = H - 10 - (H - 20) * (v - lo) / (hi - lo);
+      started ? g.lineTo(x(i), y) : g.moveTo(x(i), y); started = true; });
+    g.stroke();
+  };
+  const sp = s.map(p => p.v), hr = s.map(p => p.hr || null), hrs = hr.filter(Boolean);
+  line(sp, "#38bdf8", 0, Math.max(1, ...sp) * 1.1);
+  if (hrs.length) line(hr, "#ef4444", Math.min(...hrs) - 5, Math.max(...hrs) + 5);
+}
+
+// ---------------------------------------------------------------- machine connection
+const machine = { device: null, connected: false, cmd: null, kind: null };
+
+function parseTreadmill(v) {        // FTMS Treadmill Data
+  const f = v.getUint16(0, true), r = {}; let o = 2;
+  if (!(f & 1)) { r.kmh = v.getUint16(o, true) / 100; o += 2; }
+  if (f & 2) o += 2;
+  if (f & 4) { r.dist = v.getUint16(o, true) + (v.getUint8(o + 2) << 16); o += 3; }
+  if (f & 8) { r.grade = v.getInt16(o, true) / 10; o += 4; }
+  if (f & 16) o += 4;
+  if (f & 32) o += 1;
+  if (f & 64) o += 1;
+  if (f & 128) { r.kcal = v.getUint16(o, true); o += 5; }
+  if (f & 256) { r.hr = v.getUint8(o); o += 1; }
+  return r;
+}
+function parseRower(v) {            // FTMS Rower Data
+  const f = v.getUint16(0, true), r = {}; let o = 2;
+  if (!(f & 1)) { r.spm = v.getUint8(o) / 2; r.strokes = v.getUint16(o + 1, true); o += 3; }
+  if (f & 2) o += 1;
+  if (f & 4) { r.dist = v.getUint16(o, true) + (v.getUint8(o + 2) << 16); o += 3; }
+  if (f & 8) { r.pace = v.getUint16(o, true); o += 2; }
+  if (f & 16) o += 2;
+  if (f & 32) { r.power = v.getInt16(o, true); o += 2; }
+  if (f & 64) o += 2;
+  if (f & 128) o += 2;
+  if (f & 256) { r.kcal = v.getUint16(o, true); o += 5; }
+  if (f & 512) { r.hr = v.getUint8(o); o += 1; }
+  return r;
+}
+function safe(parse, v) { try { return parse(v); } catch { return null; } }   // short packets
+
+function onFtms(e) {
+  if (live.own) return;            // our own ESP32 sends better data on its private service
+  const v = e.target.value;
+  live.machineAt = Date.now();
+  if (machine.kind === "treadmill") {
+    const r = safe(parseTreadmill, v); if (!r) return;
+    if (r.kmh != null) live.speed = r.kmh / 3.6;
+    if (r.grade != null) live.grade = r.grade;
+    if (r.hr) live.machineHr = r.hr;
+    if (r.dist != null) addDistance(counterDelta("dist", r.dist));
+  } else {
+    const r = safe(parseRower, v); if (!r) return;
+    if (r.spm != null) live.spm = r.spm;
+    if (r.strokes != null) { const d = counterDelta("strokes", r.strokes); if (session && !session.paused) session.strokes += d; }
+    if (r.pace != null) live.speed = r.pace > 0 && r.pace < 3600 ? 500 / r.pace : 0;
+    if (r.power != null) live.power = r.power;
+    if (r.hr) live.machineHr = r.hr;
+    if (r.dist != null) addDistance(counterDelta("dist", r.dist));
+  }
+}
+
+function onOwn(e) {                 // ESP32-C3 treadmill private packet
+  const v = e.target.value;
+  if (v.byteLength < 14) return;
+  live.own = true; live.machineAt = Date.now();
+  live.speed = v.getUint16(0, true) / 100 / 3.6;
+  live.grade = v.getInt16(2, true) / 10;
+  const pulses = v.getUint32(4, true);
+  live.mpp = v.getUint32(8, true) / 1e6;
+  live.rate = v.getUint16(12, true) / 100;
+  live.flags = v.byteLength > 14 ? v.getUint8(14) : 0;
+  addDistance(counterDelta("pulses", pulses) * live.mpp);
+  updateSetup();
+}
+
+function setMachineConnected(on) {
+  machine.connected = on;
+  $("mdot").classList.toggle("on", on);
+  $("cmachine").textContent = on ? `Disconnect ${machine.device?.name || M().name.toLowerCase()}` : M().connect;
+  if (!on) { live.speed = 0; live.spm = 0; live.power = 0; live.own = false; machine.cmd = null; delete counters.dist; delete counters.pulses; delete counters.strokes; }
+  updateSetup(); render();
+}
+
+function btError(e, what) {
+  if (/cancel/i.test(e.message)) return `Nothing chosen. Tap Connect and pick your ${what} from the list.`;
+  if (/adapter|not available|unavailable|off/i.test(e.message)) return "Bluetooth is off or not available. Turn on Bluetooth (and Location on Android).";
+  return `Couldn't connect to the ${what}: ${e.message}`;
+}
+
+function haveBluetooth() {
+  if (navigator.bluetooth) return true;
+  note("This browser has no Bluetooth support. On Android use Chrome; on iPhone use the Bluefy app.");
+  return false;
+}
+
+async function connectMachine() {
+  if (machine.device && machine.device.gatt.connected) { machine.device.gatt.disconnect(); return; }
+  if (DEMO) { demo.machine = !demo.machine; setMachineConnected(demo.machine); return; }
+  if (!haveBluetooth()) return;
+  const kind = cfg.machine;
+  try {
+    note("");
+    $("mtext").textContent = "Searching…";
+    const filters = [{ services: [FTMS] }];
+    if (kind === "treadmill") filters.push({ namePrefix: "Treadmill" }, { services: [OWN] });
+    machine.device = await navigator.bluetooth.requestDevice({ filters, optionalServices: [FTMS, OWN] });
+    machine.kind = kind;
+    machine.device.addEventListener("gattserverdisconnected", () => {
+      setMachineConnected(false);
+      if (session) note(`${M().name} disconnected. Tap Connect to carry on; the session is still recording.`);
+    });
+    $("mtext").textContent = "Connecting…";
+    const server = await machine.device.gatt.connect();
+    let found = false;
+    if (kind === "treadmill") {
+      try {
+        const own = await server.getPrimaryService(OWN);
+        const d = await own.getCharacteristic(OWN_DATA);
+        machine.cmd = await own.getCharacteristic(OWN_CMD);
+        d.addEventListener("characteristicvaluechanged", onOwn);
+        await d.startNotifications();
+        found = true;
+      } catch { /* not our ESP32, fall back to standard FTMS */ }
+    }
+    try {
+      const ftms = await server.getPrimaryService(FTMS);
+      const ch = await ftms.getCharacteristic(kind === "treadmill" ? TREADMILL_DATA : ROWER_DATA);
+      ch.addEventListener("characteristicvaluechanged", onFtms);
+      await ch.startNotifications();
+      found = true;
+    } catch (e) { if (!found) throw new Error(`this isn't a Bluetooth ${kind} (no ${kind} data)`); }
+    setMachineConnected(true);
+  } catch (e) {
+    setMachineConnected(false);
+    note(btError(e, M().name.toLowerCase()));
+  } finally { $("mtext").textContent = M().name; }
+}
+
+// ---------------------------------------------------------------- heart strap
+const strap = { device: null };
+function onHr(e) {
+  const v = e.target.value, f = v.getUint8(0);
+  live.hr = f & 1 ? v.getUint16(1, true) : v.getUint8(1);
+  live.hrAt = Date.now();
+  if (!session) render();
+}
+function setHrConnected(on) {
+  $("hdot").classList.toggle("on", on);
+  $("chr").textContent = on ? `Disconnect ${strap.device?.name || "heart strap"}` : "Connect heart strap";
+  if (!on) live.hr = 0;
+  render();
+}
+async function connectHr() {
+  if (strap.device && strap.device.gatt.connected) { strap.device.gatt.disconnect(); return; }
+  if (DEMO) { demo.hr = !demo.hr; setHrConnected(demo.hr); return; }
+  if (!haveBluetooth()) return;
+  try {
+    note("");
+    strap.device = await navigator.bluetooth.requestDevice({ filters: [{ services: [HRS] }] });
+    strap.device.addEventListener("gattserverdisconnected", () => {
+      setHrConnected(false);
+      if (session) note("Heart strap disconnected. Tap Connect heart strap to carry on.");
+    });
+    const server = await strap.device.gatt.connect();
+    const ch = await (await server.getPrimaryService(HRS)).getCharacteristic(HRM);
+    ch.addEventListener("characteristicvaluechanged", onHr);
+    await ch.startNotifications();
+    setHrConnected(true);
+  } catch (e) { setHrConnected(false); note(btError(e, "heart strap")); }
+}
+
+// ---------------------------------------------------------------- treadmill setup
+async function send(text) {
+  if (DEMO) { note("Demo: would send " + text); return; }
+  if (!machine.cmd) { note("Connect the treadmill first"); return; }
+  try { await machine.cmd.writeValue(new TextEncoder().encode(text)); note(""); }
+  catch (e) { note("Couldn't send: " + e.message); }
+}
+function updateSetup() {
+  const card = $("setup-card");
+  card.hidden = cfg.machine !== "treadmill";
+  const body = $("setup-body");
+  const ours = live.own || DEMO;
+  if (!ours) {
+    body.innerHTML = `<small>Connect the ESP32-C3 treadmill sensor to calibrate it. (A shop-bought Bluetooth treadmill doesn't need this.)</small>`;
+    return;
+  }
+  if (!body.dataset.built) {
+    body.dataset.built = 1;
+    body.innerHTML = `
+      <div class="mono" id="su-live"></div>
+      <h2 style="margin-top:14px">1. Speed</h2>
+      <small>Run or walk at a steady speed shown on the treadmill console, type it in and tap Calibrate. Do it at a speed you use a lot (e.g. 10).</small>
+      <div class="row"><input id="su-spd" type="number" step="0.1" min="1" max="25" inputmode="decimal" placeholder="10.0">
+        <span class="u" id="su-spdu"></span><button id="su-cal" class="secondary">Calibrate speed</button></div>
+      <h2 style="margin-top:14px">2. Incline</h2>
+      <small>Set the treadmill to 0% and tap Set level. If going up shows a negative number, tap Reverse.</small>
+      <div class="row"><button id="su-level" class="secondary">Set level (0%)</button><button id="su-flip" class="secondary">Reverse incline</button></div>
+      <details style="margin-top:14px"><summary>Set metres per pulse by hand</summary>
+        <div class="row"><label for="su-dia">Roller diameter (mm)</label><input id="su-dia" type="number" inputmode="decimal" placeholder="50"></div>
+        <div class="row"><label for="su-tg">Targets (bolts) on roller</label><input id="su-tg" type="number" value="1" min="1" max="16"></div>
+        <div class="row"><label for="su-mpp">Metres per pulse</label><input id="su-mpp" type="number" step="0.0001" inputmode="decimal"><button id="su-set" class="secondary">Save</button></div>
+      </details>`;
+    $("su-cal").onclick = () => {
+      let v = parseFloat($("su-spd").value);
+      if (!(v > 0)) return note("Type in the speed the treadmill console shows");
+      if (mi()) v *= 1.609344;
+      if (live.rate <= 0 && !DEMO) return note("The belt must be moving at a steady speed to calibrate");
+      send("SPD=" + v.toFixed(2));
+    };
+    $("su-level").onclick = () => send("LEVEL");
+    $("su-flip").onclick = () => send("FLIP");
+    const calc = () => { const d = parseFloat($("su-dia").value), n = parseInt($("su-tg").value) || 1;
+      if (d > 0) $("su-mpp").value = (Math.PI * d / 1000 / n).toFixed(4); };
+    $("su-dia").oninput = calc; $("su-tg").oninput = calc;
+    $("su-set").onclick = () => { const v = parseFloat($("su-mpp").value);
+      if (!(v >= 0.01 && v <= 5)) return note("Metres per pulse should be between 0.01 and 5"); send("MPP=" + v); };
+  }
+  $("su-spdu").textContent = mi() ? "mph" : "km/h";
+  const f = live.flags;
+  $("su-live").innerHTML = `Pulses: ${live.rate.toFixed(2)}/s · ${live.mpp.toFixed(4)} m per pulse<br>` +
+    (f & 1 ? `Incline sensor: OK${f & 2 ? "" : " (not levelled yet)"}${f & 4 ? " · reversed" : ""}` : `<span class="bad">No incline sensor found</span>`);
+  if (document.activeElement !== $("su-mpp") && live.mpp) $("su-mpp").value = live.mpp.toFixed(4);
+}
+
+// ---------------------------------------------------------------- start / pause / finish
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* not supported */ }
+}
+document.addEventListener("visibilitychange", () => { if (session && document.visibilityState === "visible") keepAwake(true); });
+
+function setControls() {
+  const rec = !!session;
+  document.body.classList.toggle("recording", rec);
+  $("start").hidden = rec;
+  $("pause").hidden = !rec; $("finish").hidden = !rec;
+  if (rec) $("pause").textContent = session.paused ? "Resume" : "Pause";
+  for (const b of $("picker").children) b.disabled = rec && b.dataset.m !== cfg.machine;
+}
+
+function start() {
+  if (!machine.connected && !DEMO && !confirm(`The ${M().name.toLowerCase()} isn't connected. Start anyway?`)) return;
+  session = newSession();
+  ticker = setInterval(tick, 1000);
+  keepAwake(true);
+  setControls(); render();
+}
+
+function finish() {
+  if (!session) return;
+  if (session.samples.length < 10 && !confirm("This session is very short. Save it anyway?")) {
+    if (confirm("Throw it away?")) { stop(); store.del("current"); }
+    return;
+  }
+  const item = summarise(session);
+  stop();
+  addHistory(item);
+  store.del("current");
+  showSummary(item);
+  if (cfg.autoUpload && cfg.apiKey) uploadItem(item);
+}
+
+function stop() {
+  clearInterval(ticker); ticker = null;
+  session = null;
+  keepAwake(false);
+  setControls(); render();
+}
+
+function summarise(s) {
+  const smp = s.samples, hrs = smp.map(p => p.hr).filter(Boolean);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const end = smp.length ? smp[smp.length - 1].t * 1000 : Date.now();
+  const powers = smp.map(p => p.p).filter(p => p != null), cads = smp.map(p => p.c).filter(c => c > 0);
+  const avgPower = avg(powers);
+  // calories: running ~1 kcal per kg per km (+ climbing); rowing ~ work done x 4 (body efficiency) + resting
+  const kcal = s.machine === "treadmill"
+    ? cfg.weight * s.dist / 1000 + cfg.weight * 9.81 * s.ascent / 4184 * 4
+    : avgPower * s.moving * 4 / 4184 + 1.2 * s.moving / 60;
+  return {
+    id: s.id, machine: s.machine, start: s.start, end, moving: Math.round(s.moving), elapsed: Math.round((end - s.start) / 1000),
+    dist: s.dist, ascent: s.ascent, strokes: s.strokes, kcal: Math.round(kcal),
+    avgHr: Math.round(avg(hrs)), maxHr: hrs.length ? Math.max(...hrs) : 0,
+    avgSpeed: s.moving ? s.dist / s.moving : 0, maxSpeed: Math.max(0, ...smp.map(p => p.v)),
+    avgPower: Math.round(avgPower), maxPower: Math.max(0, ...powers), avgCad: Math.round(avg(cads)),
+    name: MACHINES[s.machine].activity, samples: smp, uploaded: null,
+  };
+}
+
+// ---------------------------------------------------------------- history
+let history = store.get("history", []);
+function saveHistory() {
+  // if the phone's storage is full, drop the detail of the oldest uploaded sessions first
+  while (!store.set("history", history)) {
+    const old = [...history].reverse().find(h => h.samples && h.samples.length && h.uploaded);
+    if (!old) { note("Phone storage is full: download or delete some old sessions"); break; }
+    old.samples = [];
+  }
+  renderHistory();
+}
+function addHistory(item) { history.unshift(item); if (history.length > 50) history.length = 50; saveHistory(); }
+
+function sumLine(h) {
+  const parts = [fmtTime(h.moving)];
+  const md = cfg.machine; cfg.machine = h.machine;       // format distance for that machine
+  const d = fmtDist(h.dist); cfg.machine = md;
+  parts.push(`${d.v} ${d.u}`);
+  if (h.avgHr) parts.push(`${h.avgHr} bpm avg`);
+  if (h.machine === "treadmill" && h.ascent >= 1) parts.push(`${Math.round(h.ascent)} m climbed`);
+  if (h.machine === "rower" && h.avgPower) parts.push(`${h.avgPower} W avg`);
+  return parts.join(" · ");
+}
+function renderHistory() {
+  const el = $("history");
+  if (!history.length) { el.innerHTML = "<small>No sessions yet.</small>"; return; }
+  el.innerHTML = history.map((h, i) => {
+    const date = new Date(h.start).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const up = h.uploaded
+      ? `<span class="badge ok">On Intervals</span>`
+      : `<span class="badge no">Not uploaded</span>`;
+    return `<div class="hist"><div class="t">${MACHINES[h.machine].name} · ${date}${up}</div>
+      <div class="s">${sumLine(h)}</div>
+      <div class="row">
+        <button class="secondary" data-a="view" data-i="${i}">View</button>
+        ${h.uploaded && h.uploaded !== true ? `<button class="secondary" data-a="open" data-i="${i}">Open on Intervals</button>`
+          : `<button class="secondary" data-a="up" data-i="${i}"${h.samples.length ? "" : " disabled"}>Upload</button>`}
+        <button class="secondary" data-a="fit" data-i="${i}"${h.samples.length ? "" : " disabled"}>FIT</button>
+        <button class="secondary" data-a="del" data-i="${i}">Delete</button>
+      </div></div>`;
+  }).join("");
+}
+$("history").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const h = history[+b.dataset.i]; if (!h) return;
+  if (b.dataset.a === "view") showSummary(h);
+  if (b.dataset.a === "up") { showSummary(h); uploadItem(h); }
+  if (b.dataset.a === "open") window.open(`https://intervals.icu/activities/${h.uploaded}`, "_blank");
+  if (b.dataset.a === "fit") downloadFit(h);
+  if (b.dataset.a === "del" && confirm("Delete this session from the phone? (It stays on Intervals.icu if uploaded.)")) {
+    history.splice(+b.dataset.i, 1); saveHistory();
+  }
+};
+
+// ---------------------------------------------------------------- summary
+let shown = null;
+function showSummary(h) {
+  shown = h;
+  const md = cfg.machine; cfg.machine = h.machine;
+  const d = fmtDist(h.dist);
+  const cells = [[fmtTime(h.moving), "Moving time"], [`${d.v} ${d.u}`, "Distance"]];
+  if (h.machine === "treadmill") {
+    cells.push([fmtPace(pacePer(h.avgSpeed)) + " /" + distUnit(), "Avg pace"], [`${speedOut(h.maxSpeed).toFixed(1)} ${mi() ? "mph" : "km/h"}`, "Top speed"],
+      [`${Math.round(h.ascent)} m`, "Climbed"]);
+  } else {
+    cells.push([fmtPace(h.avgSpeed > 0 ? 500 / h.avgSpeed : NaN) + " /500m", "Avg pace"], [`${h.avgPower} W`, "Avg power"],
+      [`${h.avgCad} spm`, "Avg stroke rate"], [h.strokes, "Strokes"]);
+  }
+  cfg.machine = md;
+  cells.push([h.avgHr ? `${h.avgHr} bpm` : "--", "Avg heart rate"], [h.maxHr ? `${h.maxHr} bpm` : "--", "Max heart rate"], [`${h.kcal} kcal`, "Calories (est.)"]);
+  $("m-title").textContent = `${MACHINES[h.machine].activity} · ${new Date(h.start).toLocaleDateString()}`;
+  $("m-body").innerHTML = `<div class="sum">${cells.map(c => `<div><b>${c[0]}</b><span>${c[1]}</span></div>`).join("")}</div>`;
+  showUploadState(h);
+  $("modal").classList.add("open");
+}
+function showUploadState(h, msg, cls) {
+  if (shown !== h) return;
+  const m = $("up-msg");
+  if (msg) { m.className = cls || ""; m.innerHTML = msg; }
+  else if (h.uploaded) { m.className = "good"; m.innerHTML = `Uploaded to Intervals.icu.${h.uploaded !== true ? ` <a href="https://intervals.icu/activities/${h.uploaded}" target="_blank" rel="noopener">Open it</a>` : ""}`; }
+  else if (!cfg.apiKey) { m.className = ""; m.innerHTML = `<small>Add your Intervals.icu API key in Settings to upload from here.</small>`; }
+  else { m.className = ""; m.textContent = ""; }
+  $("m-up").disabled = !!h.uploaded || !h.samples.length;
+  $("m-up").textContent = h.uploaded ? "Uploaded" : "Upload to Intervals.icu";
+}
+$("m-close").onclick = () => { $("modal").classList.remove("open"); shown = null; };
+$("m-up").onclick = () => shown && uploadItem(shown);
+$("m-fit").onclick = () => shown && downloadFit(shown);
+
+// ---------------------------------------------------------------- Intervals.icu
+const API = "https://intervals.icu/api/v1";
+const auth = () => ({ Authorization: "Basic " + btoa("API_KEY:" + cfg.apiKey.trim()) });
+const athlete = () => encodeURIComponent((cfg.athlete || "0").trim() || "0");
+
+async function uploadItem(h) {
+  if (!cfg.apiKey) { $("settings").open = true; showUploadState(h, "Add your Intervals.icu API key in Settings first.", "bad"); return; }
+  if (!h.samples.length) return;
+  showUploadState(h, "Uploading…");
+  $("m-up").disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append("file", new Blob([buildFit(h)], { type: "application/octet-stream" }), fitName(h));
+    const q = new URLSearchParams({ name: h.name, external_id: "homegym-" + h.id });
+    const r = await fetch(`${API}/athlete/${athlete()}/activities?${q}`, { method: "POST", headers: auth(), body: fd });
+    if (r.status === 401 || r.status === 403) throw new Error("Intervals.icu didn't accept the API key or athlete ID. Check them in Settings.");
+    if (!r.ok) throw new Error(`Intervals.icu said: ${r.status} ${(await r.text()).slice(0, 200)}`);
+    let id = true;
+    try { const j = await r.json(); id = j.id || (j.activities && j.activities[0] && j.activities[0].id) || true; } catch { }
+    h.uploaded = id;
+    saveHistory();
+    showUploadState(h);
+  } catch (e) {
+    const offline = e instanceof TypeError;
+    showUploadState(h, offline
+      ? "Couldn't reach Intervals.icu (no internet?). The session is saved on this phone: tap Upload later, or Download FIT and upload it on the Intervals.icu website."
+      : e.message, "bad");
+    $("m-up").disabled = false;
+  }
+}
+
+$("s-test").onclick = async () => {
+  const m = $("s-msg");
+  if (!cfg.apiKey) { m.className = "bad"; m.textContent = "Paste your API key first."; return; }
+  m.className = ""; m.textContent = "Checking…";
+  try {
+    const r = await fetch(`${API}/athlete/${athlete()}`, { headers: auth() });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "Key or athlete ID not accepted." : "Error " + r.status);
+    const j = await r.json();
+    m.className = "good"; m.textContent = `Connected as ${j.name || j.firstname || j.id}.`;
+  } catch (e) { m.className = "bad"; m.textContent = e instanceof TypeError ? "Couldn't reach Intervals.icu (no internet?)." : e.message; }
+};
+
+// ---------------------------------------------------------------- FIT file
+const FIT_EPOCH = 631065600;
+const CRC_T = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
+function crc16(bytes, crc = 0) {
+  for (const b of bytes) {
+    let t = CRC_T[crc & 0xF]; crc = (crc >> 4) & 0x0FFF; crc = crc ^ t ^ CRC_T[b & 0xF];
+    t = CRC_T[crc & 0xF]; crc = (crc >> 4) & 0x0FFF; crc = crc ^ t ^ CRC_T[(b >> 4) & 0xF];
+  }
+  return crc;
+}
+// base types: [size, id, invalid]
+const T = { enum: [1, 0x00, 0xFF], u8: [1, 0x02, 0xFF], s16: [2, 0x83, 0x7FFF], u16: [2, 0x84, 0xFFFF],
+  u32: [4, 0x86, 0xFFFFFFFF], u32z: [4, 0x8C, 0] };
+
+function buildFit(h) {
+  const out = [];
+  const put = (v, size) => { for (let i = 0; i < size; i++) out.push(Number((BigInt.asUintN(32, BigInt(Math.round(v))) >> BigInt(8 * i)) & 255n)); };
+  const msgs = {}; let nextLocal = 0;
+  function write(name, global, fields) {           // fields: [[num, type, value], ...]
+    let m = msgs[name];
+    if (!m) {
+      m = msgs[name] = { local: nextLocal++, sig: fields.map(f => f[0]).join() };
+      out.push(0x40 | m.local, 0, 0); put(global, 2); out.push(fields.length);
+      for (const [num, t] of fields) out.push(num, T[t][0], T[t][1]);
+    }
+    out.push(m.local);
+    for (const [, t, v] of fields) put(v == null || !isFinite(v) ? T[t][2] : v, T[t][0]);
+  }
+  const ts = ms => Math.round(ms / 1000) - FIT_EPOCH;
+  const tread = h.machine === "treadmill", [sport, sub] = MACHINES[h.machine].fitSport;
+  const smp = h.samples, startTs = ts(h.start), endTs = smp.length ? smp[smp.length - 1].t - FIT_EPOCH : startTs;
+  const opt = v => v ? v : null;
+
+  write("file_id", 0, [[0, "enum", 4], [1, "u16", 255], [2, "u16", 1], [3, "u32z", h.id % 4294967295 || 1], [4, "u32", startTs]]);
+  write("event", 21, [[253, "u32", startTs], [0, "enum", 0], [1, "enum", 0]]);           // timer start
+  for (const p of smp) {
+    const f = [[253, "u32", p.t - FIT_EPOCH], [5, "u32", p.d * 100], [6, "u16", p.v * 1000], [3, "u8", opt(p.hr)]];
+    if (tread) f.push([2, "u16", ((p.a || 0) + 500) * 5], [9, "s16", (p.g || 0) * 100]);
+    else f.push([4, "u8", p.c], [7, "u16", p.p]);
+    write("record", 20, f);
+  }
+  write("event", 21, [[253, "u32", endTs], [0, "enum", 0], [1, "enum", 4]]);             // timer stop all
+  const totals = (extra) => [[253, "u32", endTs], [2, "u32", startTs], [7, "u32", h.elapsed * 1000], [8, "u32", h.moving * 1000],
+    [9, "u32", h.dist * 100], [11, "u16", h.kcal], ...extra];
+  write("lap", 19, totals([[0, "enum", 9], [1, "enum", 1], [13, "u16", h.avgSpeed * 1000], [14, "u16", h.maxSpeed * 1000],
+    [15, "u8", opt(h.avgHr)], [16, "u8", opt(h.maxHr)], [17, "u8", opt(h.avgCad)], [19, "u16", tread ? null : h.avgPower],
+    [21, "u16", tread ? h.ascent : null], [25, "enum", sport], [39, "enum", sub]]));
+  write("session", 18, totals([[0, "enum", 8], [1, "enum", 1], [5, "enum", sport], [6, "enum", sub],
+    [14, "u16", h.avgSpeed * 1000], [15, "u16", h.maxSpeed * 1000], [16, "u8", opt(h.avgHr)], [17, "u8", opt(h.maxHr)],
+    [18, "u8", opt(h.avgCad)], [20, "u16", tread ? null : h.avgPower], [21, "u16", tread ? null : h.maxPower],
+    [22, "u16", tread ? h.ascent : null], [25, "u16", 0], [26, "u16", 1]]));
+  const tzOffset = -new Date(h.start).getTimezoneOffset() * 60;
+  write("activity", 34, [[253, "u32", endTs], [0, "u32", h.moving * 1000], [1, "u16", 1], [2, "enum", 0],
+    [3, "enum", 26], [4, "enum", 1], [5, "u32", endTs + tzOffset]]);
+
+  const head = [14, 0x20, 0x54, 0x08, ...[0, 1, 2, 3].map(i => (out.length >>> (8 * i)) & 255), 0x2E, 0x46, 0x49, 0x54];
+  const hc = crc16(head);
+  const file = [...head, hc & 255, hc >> 8, ...out];
+  const c = crc16(file);
+  file.push(c & 255, c >> 8);
+  return new Uint8Array(file);
+}
+function fitName(h) {
+  const d = new Date(h.start);
+  return `${h.machine}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.fit`;
+}
+function downloadFit(h) {
+  const url = URL.createObjectURL(new Blob([buildFit(h)], { type: "application/octet-stream" }));
+  const a = document.createElement("a"); a.href = url; a.download = fitName(h); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ---------------------------------------------------------------- settings UI
+function note(t) { $("note").textContent = t; }
+function bindSettings() {
+  $("s-key").value = cfg.apiKey; $("s-ath").value = cfg.athlete; $("s-auto").checked = cfg.autoUpload;
+  $("s-max").value = cfg.maxHr; $("s-wt").value = cfg.weight; $("s-units").value = cfg.units; $("s-pause").checked = cfg.autoPause;
+  $("s-key").onchange = e => { cfg.apiKey = e.target.value.trim(); saveCfg(); $("s-msg").textContent = ""; };
+  $("s-ath").onchange = e => { cfg.athlete = e.target.value.trim() || "0"; saveCfg(); };
+  $("s-auto").onchange = e => { cfg.autoUpload = e.target.checked; saveCfg(); };
+  $("s-max").onchange = e => { const v = parseInt(e.target.value); if (v >= 100 && v <= 230) { cfg.maxHr = v; saveCfg(); } };
+  $("s-wt").onchange = e => { const v = parseFloat(e.target.value); if (v >= 30 && v <= 200) { cfg.weight = v; saveCfg(); } };
+  $("s-units").onchange = e => { cfg.units = e.target.value; saveCfg(); render(); renderHistory(); updateSetup(); };
+  $("s-pause").onchange = e => { cfg.autoPause = e.target.checked; saveCfg(); };
+}
+
+function pickMachine(m) {
+  if (session && m !== cfg.machine) return;
+  if (machine.connected && m !== machine.kind) {
+    if (!confirm(`Disconnect the ${MACHINES[machine.kind].name.toLowerCase()} and switch to ${MACHINES[m].name.toLowerCase()}?`)) return;
+    if (machine.device) machine.device.gatt.disconnect();
+    if (DEMO) { demo.machine = false; setMachineConnected(false); }
+  }
+  cfg.machine = m; saveCfg();
+  for (const b of $("picker").children) b.classList.toggle("sel", b.dataset.m === m);
+  $("mtext").textContent = M().name;
+  $("cmachine").textContent = machine.connected ? $("cmachine").textContent : M().connect;
+  live.speed = live.spm = live.power = live.grade = 0;
+  buildTiles(); updateSetup(); render();
+}
+
+$("picker").onclick = e => { const b = e.target.closest("button"); if (b) pickMachine(b.dataset.m); };
+$("cmachine").onclick = connectMachine;
+$("chr").onclick = connectHr;
+$("start").onclick = start;
+$("pause").onclick = () => { if (!session) return; session.paused = !session.paused; session.lastTick = Date.now(); setControls(); render(); };
+$("finish").onclick = () => { if (confirm("Finish and save this session?")) finish(); };
+window.addEventListener("beforeunload", e => { if (session) { store.set("current", session); e.preventDefault(); e.returnValue = ""; } });
+
+// a session left behind by a crash or a closed tab is saved to the history
+(function recover() {
+  const s = store.get("current", null);
+  if (s && s.samples && s.samples.length > 10) {
+    const item = summarise(s); item.name += " (recovered)";
+    history.unshift(item); saveHistory();
+    note("An unfinished session was recovered and saved below.");
+  }
+  store.del("current");
+})();
+
+// ---------------------------------------------------------------- demo mode (?demo) for trying the app without hardware
+const demo = { machine: false, hr: false, t: 0, pulses: 0, strokes: 0, dist: 0 };
+if (DEMO) {
+  setInterval(() => {
+    demo.t += 0.25;
+    if (demo.machine) {
+      live.machineAt = Date.now();
+      if (cfg.machine === "treadmill") {
+        live.own = true; live.mpp = 0.157;
+        live.speed = (9 + 2 * Math.sin(demo.t / 40)) / 3.6;
+        live.grade = Math.max(0, Math.round(4 * Math.sin(demo.t / 60) * 2) / 2 + 2);
+        live.rate = live.speed / live.mpp; live.flags = 3;
+        demo.pulses += live.rate * 0.25;
+        addDistance(counterDelta("pulses", Math.floor(demo.pulses)) * live.mpp);
+        updateSetup();
+      } else {
+        live.spm = 24 + 2 * Math.sin(demo.t / 20); live.power = 170 + 30 * Math.sin(demo.t / 30);
+        live.speed = Math.cbrt(live.power / 2.8);
+        demo.strokes += live.spm / 60 * 0.25; demo.dist += live.speed * 0.25;
+        const d = counterDelta("strokes", Math.floor(demo.strokes)); if (session && !session.paused) session.strokes += d;
+        addDistance(counterDelta("dist", Math.floor(demo.dist)));
+      }
+    }
+    if (demo.hr) { live.hr = Math.round(120 + 30 * (1 - Math.exp(-demo.t / 120)) + 4 * Math.sin(demo.t / 7)); live.hrAt = Date.now(); }
+    if (!session) render();
+  }, 250);
+}
+
+// ---------------------------------------------------------------- go
+bindSettings();
+pickMachine(cfg.machine);
+renderHistory();
+setControls();
+setInterval(() => { if (!session) return; render(); }, 500);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
