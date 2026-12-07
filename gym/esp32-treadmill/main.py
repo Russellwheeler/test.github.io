@@ -34,8 +34,10 @@ from micropython import const
 SENSOR_PIN = 3
 SDA_PIN = 5
 SCL_PIN = 6
-LED_PIN = 8           # blue LED on the C3 SuperMini (lit when the pin is low)
-LED_ACTIVE_LOW = True
+LED_PIN = 8           # the on-board LED is on GPIO8 on the C3 SuperMini and SuperMini Plus
+LED_RGB = True        # True: colour (WS2812) LED, as on the SuperMini Plus
+                      # False: plain blue LED, as on the basic SuperMini (lit when the pin is low)
+LED_BRIGHTNESS = 25   # colour LED brightness, 1-255 (these LEDs are very bright)
 DEVICE_NAME = "Treadmill-C3"
 LOOP_MS = 50          # 20 times a second
 SEND_MS = 250         # send to the phone 4 times a second
@@ -54,6 +56,38 @@ CMD_UUID = bluetooth.UUID("6d710003-5b3e-4f0a-9c55-2a7e1f0c7a11")    # write
 FTMS_UUID = bluetooth.UUID(0x1826)
 FTMS_FEATURE_UUID = bluetooth.UUID(0x2ACC)
 FTMS_TREADMILL_UUID = bluetooth.UUID(0x2ACD)
+
+
+# ---------------------------------------------------------------- status LED
+#   colour LED:  slow blue blink   = waiting for the phone
+#                green             = connected
+#                amber             = connected, but no incline sensor found
+#                cyan flicker      = a pulse from the belt sensor (each pass of the magnet)
+#   plain LED:   on when connected, flickers with belt pulses when not
+OFF, BLUE, GREEN, AMBER, CYAN = (0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0.45, 0), (0, 1, 1)
+
+
+class StatusLed:
+    def __init__(self):
+        self.np = None
+        self.pin = Pin(LED_PIN, Pin.OUT)
+        self.last = None
+        if LED_RGB:
+            try:
+                from neopixel import NeoPixel
+                self.np = NeoPixel(self.pin, 1)
+            except ImportError:
+                print("No neopixel module: using the LED as a plain LED")
+
+    def show(self, colour):
+        if colour == self.last:
+            return
+        self.last = colour
+        if self.np:
+            self.np[0] = tuple(int(c * LED_BRIGHTNESS) for c in colour)
+            self.np.write()
+        else:
+            self.pin.value(0 if colour != OFF else 1)     # plain LED is lit when the pin is low
 
 
 # ---------------------------------------------------------------- settings file
@@ -287,7 +321,7 @@ def handle(text):
         print("Bad value:", text)
 
 
-led = Pin(LED_PIN, Pin.OUT)
+led = StatusLed()
 belt = BeltSensor(SENSOR_PIN)
 incline = find_incline_sensor()
 ble = TreadmillBLE(pending.append)
@@ -307,10 +341,16 @@ def main():
             except OSError as e:
                 print("Incline read error:", e)
 
-        # LED: solid when connected, flickers with each belt pulse when not
-        on = bool(ble.conns) or (belt.count != last_count and tick % 2 == 0)
+        pulsed = belt.count != last_count
         last_count = belt.count
-        led.value((not on) if LED_ACTIVE_LOW else on)
+        if pulsed and tick % 2 == 0:
+            led.show(CYAN)
+        elif ble.conns:
+            led.show(GREEN if incline else AMBER)
+        elif LED_RGB:
+            led.show(BLUE if tick % 40 < 3 else OFF)     # short blink every 2 seconds
+        else:
+            led.show(OFF)
 
         now = time.ticks_ms()
         if time.ticks_diff(now, last_send) >= SEND_MS:

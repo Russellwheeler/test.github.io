@@ -85,6 +85,17 @@ Speed  9.98 km/h  incline   2.0%  distance   153.2 m  pulses 976  (17.66/s)
 
 Ctrl+] leaves the REPL.
 
+### The board's LED
+
+| Colour | Means |
+|---|---|
+| Short blue blink every 2 s | Running, waiting for the phone to connect |
+| Green | Connected to the phone |
+| Amber | Connected, but no incline sensor (MPU6050) was found: check its wiring |
+| Cyan flicker | A pulse from the belt sensor (each time the magnet passes): turn the belt by hand to test |
+
+This is for the colour LED on the **ESP32-C3 SuperMini Plus**. If your board is the basic SuperMini with a plain blue LED, set `LED_RGB = False` near the top of `main.py`: the LED is then on when connected and flickers with belt pulses. If the colours look swapped (e.g. red instead of green), your board's LED uses a different colour order; tell me and I'll swap it, or turn the brightness down with `LED_BRIGHTNESS`.
+
 ## 6. Calibrate (once)
 
 In the app, choose **Treadmill**, connect to **Treadmill-C3**, then open **Treadmill setup and calibration**:
